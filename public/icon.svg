@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <linearGradient id="crimsonBg" x1="24" y1="16" x2="488" y2="496" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#EF4444" />
+      <stop offset="52%" stop-color="#DC2626" />
+      <stop offset="100%" stop-color="#991B1B" />
+    </linearGradient>
+    <linearGradient id="rimGloss" x1="64" y1="32" x2="448" y2="480" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.34" />
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.06" />
+    </linearGradient>
+  </defs>
+
+  <!-- Modern Rounded-Square Crimson Background -->
+  <rect x="16" y="16" width="480" height="480" rx="108" fill="url(#crimsonBg)" />
+  <rect x="22" y="22" width="468" height="468" rx="102" stroke="url(#rimGloss)" stroke-width="6" />
+
+  <!-- World Globe emerging cleanly from the Shopping Cart -->
+  <g stroke="#FFFFFF" stroke-width="18" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="268" cy="204" r="76" fill="#B91C1C" fill-opacity="0.28" />
+    <ellipse cx="268" cy="204" rx="34" ry="76" />
+    <path d="M194 204H342" />
+    <path d="M206 164C244 176 292 176 330 164" />
+  </g>
+
+  <!-- Clean White Price Tag attached at upper-right -->
+  <g transform="translate(308 88)">
+    <path
+      d="M18 10H64L104 50C110 56 110 66 104 72L72 104C66 110 56 110 50 104L10 64V18C10 13.6 13.6 10 18 10Z"
+      fill="#FFFFFF"
+      stroke="#991B1B"
+      stroke-width="8"
+      stroke-linejoin="round"
+    />
+    <circle cx="38" cy="38" r="10" fill="#DC2626" />
+  </g>
+
+  <!-- Crisp White Shopping Cart Frame & Basket -->
+  <path
+    d="M104 152H154L198 328H364L394 226H202"
+    stroke="#FFFFFF"
+    stroke-width="24"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+  <path
+    d="M184 274H378"
+    stroke="#FFFFFF"
+    stroke-width="16"
+    stroke-linecap="round"
+  />
+
+  <!-- Cart Wheels -->
+  <circle cx="216" cy="384" r="24" fill="#FFFFFF" />
+  <circle cx="216" cy="384" r="9" fill="#B91C1C" />
+  <circle cx="344" cy="384" r="24" fill="#FFFFFF" />
+  <circle cx="344" cy="384" r="9" fill="#B91C1C" />
+</svg>

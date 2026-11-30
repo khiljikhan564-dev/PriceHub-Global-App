@@ -1,0 +1,1915 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AlertCircle,
+  ArrowDown,
+  ArrowLeft,
+  Loader2,
+  SearchX,
+} from 'lucide-react';
+import {
+  CartView,
+  OrdersView,
+  SavedView,
+  SettingsView,
+} from './components/AlibabaTabViews';
+import { AuthGate, type AuthSession } from './components/AuthGate';
+import { BottomNav } from './components/BottomNav';
+import { CheckoutModal } from './components/CheckoutModal';
+import { Footer } from './components/Footer';
+import { HeroSection, type QuickServiceId } from './components/HeroSection';
+import { Navbar } from './components/Navbar';
+import { ProductCard } from './components/ProductCard';
+import { ProductDetailModal } from './components/ProductDetailModal';
+import { ProductSkeleton } from './components/ProductSkeleton';
+import { RewardsGiveawayView } from './components/RewardsGiveawayView';
+import { COUNTRIES, getCountryByCode } from './data/countries';
+import { LANGUAGES, TRANSLATIONS } from './data/translations';
+import { detectBrowserLocation, getDialCodeForCountry } from './utils/geoDetect';
+import {
+  scoreStrictSearchMatch,
+  strictMatchesSearchQuery,
+} from './utils/strictSearchMatch';
+import {
+  buildFeedCacheKey,
+  clearFeedCache,
+  readCachedFeed,
+  readCachedFeedAsync,
+  useSlowConnection,
+  writeCachedFeed,
+} from './utils/networkAndCache';
+import {
+  buildServerPreferenceHint,
+  loadTasteProfile,
+  rankSmartFeed,
+  recordCategorySignal,
+  recordProductInteractionSignal,
+  recordSearchSignal,
+  type UserTasteProfile,
+} from './utils/smartFeedAlgorithm';
+import {
+  ClientRateLimiter,
+  decodeTamperProtectedJson,
+  encodeTamperProtectedJson,
+  isValidStoredSession,
+  readSafeUrlQueryParam,
+  sanitizeSearchQuery,
+  sanitizeStoredSession,
+  sha256HashPassword,
+} from './utils/security';
+import type {
+  AlertPreferences,
+  AppTab,
+  CartItem,
+  CategoryId,
+  CountryInfo,
+  LanguageCode,
+  OrderRecord,
+  ProductResult,
+  SearchResponse,
+  SecurityPreferences,
+  SortOption,
+  UserProfile,
+} from './types';
+
+const PULL_TRIGGER_PX = 56;
+const SESSION_STORAGE_KEY = 'pricehub_user_session';
+const PENDING_REFERRAL_STORAGE_KEY = 'pricehub_pending_referral_v1';
+
+function readStoredUserSession(): AuthSession | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(SESSION_STORAGE_KEY);
+    if (!raw) return null;
+    const decoded = decodeTamperProtectedJson(
+      SESSION_STORAGE_KEY,
+      raw,
+      isValidStoredSession,
+      true
+    );
+    if (!decoded) {
+      window.localStorage.removeItem(SESSION_STORAGE_KEY);
+      return null;
+    }
+    const sanitized = sanitizeStoredSession(decoded.data);
+    if (decoded.needsRewrap) {
+      window.localStorage.setItem(
+        SESSION_STORAGE_KEY,
+        encodeTamperProtectedJson(SESSION_STORAGE_KEY, sanitized)
+      );
+    }
+    return sanitized;
+  } catch {
+    return null;
+  }
+}
+
+function writeStoredUserSession(next: AuthSession | null): void {
+  if (typeof window === 'undefined') return;
+  try {
+    if (next) {
+      const sanitized = sanitizeStoredSession(next);
+      window.localStorage.setItem(
+        SESSION_STORAGE_KEY,
+        encodeTamperProtectedJson(SESSION_STORAGE_KEY, sanitized)
+      );
+    } else {
+      window.localStorage.removeItem(SESSION_STORAGE_KEY);
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function normalizeTitleKey(title: string): string {
+  return title.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 48);
+}
+
+function getProductDedupeKeys(product: ProductResult): string[] {
+  const keys: string[] = [];
+  if (product.id) {
+    keys.push(`id:${product.id}`);
+  }
+  const normTitle = normalizeTitleKey(product.title);
+  if (normTitle) {
+    keys.push(`t:${normTitle}`);
+  }
+  const normImg = (product.imageUrl || '').trim().toLowerCase();
+  if (normImg) {
+    keys.push(`i:${normImg}`);
+  }
+  for (const offer of product.offers) {
+    if (!offer.isEstimated && offer.url) {
+      const normUrl = offer.url.trim().toLowerCase();
+      if (normUrl) {
+        keys.push(`u:${normUrl}`);
+      }
+      break;
+    }
+  }
+  return keys;
+}
+
+export default function App() {
+  const initialLocation = useMemo(() => detectBrowserLocation(), []);
+
+  const initialStoredSession = useMemo(() => readStoredUserSession(), []);
+
+  const initialUrlQuery = useMemo(() => readSafeUrlQueryParam('q'), []);
+
+  const initialCacheSnapshot = useMemo(() => {
+    if (!initialStoredSession) return null;
+    const baseCountry = getCountryByCode(initialLocation.countryCode);
+    let hasCustomCurrency = false;
+    try {
+      hasCustomCurrency =
+        window.localStorage.getItem('pricehub_custom_currency_v1') === '1';
+    } catch {
+      hasCustomCurrency = false;
+    }
+    const desiredCurrency = (
+      initialStoredSession.profile?.defaultCurrency || ''
+    )
+      .trim()
+      .toUpperCase();
+    const effectiveCurr =
+      hasCustomCurrency && desiredCurrency
+        ? desiredCurrency
+        : baseCountry.currency;
+    const key = buildFeedCacheKey({
+      countryCode: initialLocation.countryCode,
+      currency: effectiveCurr,
+      language: 'en',
+      category: 'all',
+      query: initialUrlQuery,
+    });
+    return readCachedFeed(key);
+  }, [initialLocation.countryCode, initialStoredSession, initialUrlQuery]);
+
+  const [session, setSession] = useState<AuthSession | null>(initialStoredSession);
+  const [authChecking, setAuthChecking] = useState<boolean>(!initialStoredSession);
+
+  const [countryCode, setCountryCode] = useState<string>(
+    initialLocation.countryCode
+  );
+  const [language, setLanguage] = useState<LanguageCode>('en');
+  const userOverrodeGeoRef = useRef<boolean>(false);
+
+  const [isDark, setIsDark] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    const saved = window.localStorage.getItem('pricehub_theme');
+    if (saved === 'dark') return true;
+    if (saved === 'light') return false;
+    return false;
+  });
+
+  const [activeTab, setActiveTab] = useState<AppTab>('home');
+  const [inputQuery, setInputQuery] = useState<string>(initialUrlQuery);
+  const [activeSearchQuery, setActiveSearchQuery] =
+    useState<string>(initialUrlQuery);
+  const [activeCategory, setActiveCategory] = useState<CategoryId>('all');
+  const [activeService, setActiveService] = useState<QuickServiceId | null>(
+    null
+  );
+  const [sortBy, setSortBy] = useState<SortOption | null>(null);
+
+  const [products, setProducts] = useState<ProductResult[]>(
+    () => initialCacheSnapshot?.products ?? []
+  );
+  const [page, setPage] = useState<number>(1);
+  const [hasMore, setHasMore] = useState<boolean>(
+    () => initialCacheSnapshot?.hasMore ?? true
+  );
+  const [isLoading, setIsLoading] = useState<boolean>(
+    () => !(initialCacheSnapshot && initialCacheSnapshot.products.length > 0)
+  );
+  const [isLoadingMore, setIsLoadingMore] = useState<boolean>(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  const [favorites, setFavorites] = useState<ProductResult[]>([]);
+  const [cart, setCart] = useState<CartItem[]>([]);
+  const [orders, setOrders] = useState<OrderRecord[]>([]);
+  const [userProfile, setUserProfile] = useState<UserProfile>(() => {
+    const baseCountry = getCountryByCode(initialLocation.countryCode);
+    return (
+      initialStoredSession?.profile ?? {
+        fullName: '',
+        email: initialStoredSession?.email ?? '',
+        phoneCountryCode: getDialCodeForCountry(initialLocation.countryCode),
+        phoneNumber: '',
+        deliveryAddress: '',
+        defaultCurrency: baseCountry.currency,
+      }
+    );
+  });
+  const [alertPreferences, setAlertPreferences] = useState<AlertPreferences>(
+    () =>
+      initialStoredSession?.alerts ?? {
+        priceDropAlerts: true,
+        globalDealNotifications: true,
+        accountActivityAlerts: true,
+      }
+  );
+  const [securityPreferences, setSecurityPreferences] =
+    useState<SecurityPreferences>(
+      () =>
+        initialStoredSession?.security ?? {
+          twoFactorEnabled: false,
+        }
+    );
+
+  const [detailProduct, setDetailProduct] = useState<ProductResult | null>(
+    null
+  );
+  const [checkoutState, setCheckoutState] = useState<{
+    product: ProductResult | null;
+    storeIndex: number;
+    quantity: number;
+    isCart: boolean;
+  } | null>(null);
+
+  const isLiteMode = useSlowConnection();
+  const [tasteProfile, setTasteProfile] = useState<UserTasteProfile>(() =>
+    loadTasteProfile()
+  );
+  const tasteProfileRef = useRef<UserTasteProfile>(tasteProfile);
+  tasteProfileRef.current = tasteProfile;
+
+  const [pullDistance, setPullDistance] = useState<number>(0);
+  const [isPullRefreshing, setIsPullRefreshing] = useState<boolean>(false);
+
+  const abortControllerRef = useRef<AbortController | null>(null);
+  const appendAbortControllerRef = useRef<AbortController | null>(null);
+  const loadMoreRef = useRef<HTMLDivElement | null>(null);
+  const isFetchingMoreRef = useRef<boolean>(false);
+  const seenProductKeysRef = useRef<Set<string>>(new Set());
+  const searchRateLimiterRef = useRef(new ClientRateLimiter(15, 60_000));
+  const refreshRateLimiterRef = useRef(new ClientRateLimiter(10, 60_000));
+  const pullDistanceRef = useRef<number>(0);
+  const isPullRefreshingRef = useRef<boolean>(false);
+  const touchStartYRef = useRef<number | null>(null);
+
+  pullDistanceRef.current = pullDistance;
+  isPullRefreshingRef.current = isPullRefreshing;
+
+  useEffect(() => {
+    const refCode = readSafeUrlQueryParam('ref').toUpperCase();
+    if (/^PHG-[A-Z0-9]{4,12}$/.test(refCode)) {
+      try {
+        window.localStorage.setItem(PENDING_REFERRAL_STORAGE_KEY, refCode);
+      } catch {
+        // Ignore storage errors
+      }
+    }
+  }, []);
+
+  const selectedCountry = useMemo(
+    () => getCountryByCode(countryCode),
+    [countryCode]
+  );
+
+  // Use auto-detected local currency unless user explicitly customized Default Currency in Settings
+  const effectiveCountry: CountryInfo = useMemo(() => {
+    let hasCustomCurrency = false;
+    try {
+      hasCustomCurrency =
+        window.localStorage.getItem('pricehub_custom_currency_v1') === '1';
+    } catch {
+      hasCustomCurrency = false;
+    }
+    const desiredCurrency = (userProfile.defaultCurrency || '').trim().toUpperCase();
+    if (
+      !hasCustomCurrency ||
+      !desiredCurrency ||
+      desiredCurrency === selectedCountry.currency
+    ) {
+      return selectedCountry;
+    }
+    const matchedCurrencyCountry = COUNTRIES.find(
+      (c) => c.currency === desiredCurrency
+    );
+    if (!matchedCurrencyCountry) return selectedCountry;
+    return {
+      ...selectedCountry,
+      currency: matchedCurrencyCountry.currency,
+      currencySymbol: matchedCurrencyCountry.currencySymbol,
+      rateFromUSD: matchedCurrencyCountry.rateFromUSD,
+    };
+  }, [selectedCountry, userProfile.defaultCurrency]);
+
+  const t = TRANSLATIONS[language];
+
+  // Sync dark mode class on <html>
+  useEffect(() => {
+    const root = document.documentElement;
+    if (isDark) {
+      root.classList.add('dark');
+    } else {
+      root.classList.remove('dark');
+    }
+    try {
+      window.localStorage.setItem('pricehub_theme', isDark ? 'dark' : 'light');
+    } catch {
+      // Ignore storage errors
+    }
+  }, [isDark]);
+
+  // Sync RTL / LTR direction and lang attribute on <html>
+  useEffect(() => {
+    const langMeta =
+      LANGUAGES.find((l) => l.code === language) ?? LANGUAGES[0];
+    document.documentElement.dir = langMeta.dir;
+    document.documentElement.lang = langMeta.code;
+  }, [language]);
+
+  // Persist user session in localStorage & validate cleanly with server (bounded timeout for slow 2G/3G)
+  useEffect(() => {
+    let active = true;
+    const saved = readStoredUserSession();
+    const headers: Record<string, string> = {};
+    if (saved?.token) {
+      headers.Authorization = `Bearer ${saved.token}`;
+    }
+
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(() => controller.abort(), 4500);
+
+    fetch('/api/auth/me', {
+      headers,
+      cache: 'no-store',
+      signal: controller.signal,
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then(
+        (
+          data: {
+            email?: string;
+            token?: string;
+            profile?: UserProfile;
+            alerts?: AlertPreferences;
+            security?: SecurityPreferences;
+          } | null
+        ) => {
+          if (!active) return;
+          if (data?.email && data?.token) {
+            const nextSession: AuthSession = {
+              email: data.email,
+              token: data.token,
+              profile: data.profile,
+              alerts: data.alerts,
+              security: data.security,
+            };
+            setSession(nextSession);
+            writeStoredUserSession(nextSession);
+            if (data.profile) setUserProfile(data.profile);
+            if (data.alerts) setAlertPreferences(data.alerts);
+            if (data.security) setSecurityPreferences(data.security);
+          } else if (saved) {
+            setSession(saved);
+          }
+        }
+      )
+      .catch(() => {
+        if (active && saved) {
+          setSession(saved);
+        }
+      })
+      .finally(() => {
+        window.clearTimeout(timeoutId);
+        if (active) setAuthChecking(false);
+      });
+    return () => {
+      active = false;
+      window.clearTimeout(timeoutId);
+      controller.abort();
+    };
+  }, []);
+
+  // Silent background geolocation detection on initial load (bounded timeout)
+  useEffect(() => {
+    let active = true;
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(() => controller.abort(), 3500);
+
+    fetch('/api/geo', { signal: controller.signal })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((geo: { countryCode?: string | null } | null) => {
+        if (!active || userOverrodeGeoRef.current) return;
+        const detected = geo?.countryCode;
+        if (detected && detected !== countryCode) {
+          setCountryCode(detected);
+        }
+      })
+      .catch(() => {
+        // Keep browser-detected country
+      })
+      .finally(() => {
+        window.clearTimeout(timeoutId);
+      });
+    return () => {
+      active = false;
+      window.clearTimeout(timeoutId);
+      controller.abort();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const sessionToken = session?.token ?? '';
+
+  // Load persisted favorites, cart, order history, and account preferences when authenticated token changes
+  useEffect(() => {
+    if (!sessionToken) {
+      setFavorites([]);
+      setCart([]);
+      setOrders([]);
+      return;
+    }
+    let active = true;
+    fetch('/api/user/state', {
+      headers: {
+        Authorization: `Bearer ${sessionToken}`,
+      },
+      cache: 'no-store',
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then(
+        (
+          data: {
+            favorites?: ProductResult[];
+            orders?: OrderRecord[];
+            cart?: CartItem[];
+            profile?: UserProfile;
+            alerts?: AlertPreferences;
+            security?: SecurityPreferences;
+          } | null
+        ) => {
+          if (!active || !data) return;
+          if (Array.isArray(data.favorites)) {
+            setFavorites(data.favorites);
+          }
+          if (Array.isArray(data.orders)) {
+            setOrders(data.orders);
+          }
+          if (Array.isArray(data.cart)) {
+            setCart(data.cart);
+          }
+          if (data.profile) {
+            setUserProfile((prev) => ({
+              ...prev,
+              ...data.profile,
+              defaultCurrency:
+                data.profile?.defaultCurrency ||
+                prev.defaultCurrency ||
+                selectedCountry.currency,
+            }));
+          }
+          if (data.alerts) {
+            setAlertPreferences(data.alerts);
+          }
+          if (data.security) {
+            setSecurityPreferences(data.security);
+          }
+        }
+      )
+      .catch(() => {
+        // Keep current client state if request fails transiently
+      });
+    return () => {
+      active = false;
+    };
+  }, [sessionToken, selectedCountry.currency]);
+
+  const effectiveCurrencyRef = useRef<string>(effectiveCountry.currency);
+  effectiveCurrencyRef.current = effectiveCountry.currency;
+  const errorTitleRef = useRef<string>(t.errorTitle);
+  errorTitleRef.current = t.errorTitle;
+  const isLiteModeRef = useRef<boolean>(isLiteMode);
+  isLiteModeRef.current = isLiteMode;
+  const activeFeedSigRef = useRef<string>('');
+
+  const fetchLiveShopping = useCallback(
+    async (opts: {
+      query: string;
+      country: string;
+      category: CategoryId;
+      lang: LanguageCode;
+      pageNum: number;
+      token: string;
+      lite?: boolean;
+      append?: boolean;
+      silent?: boolean;
+      pullRefresh?: boolean;
+    }) => {
+      const isAppend = Boolean(opts.append);
+      const isPullRefresh = Boolean(opts.pullRefresh);
+      const targetCurrency = effectiveCurrencyRef.current;
+
+      if (isAppend) {
+        if (isFetchingMoreRef.current) return;
+        isFetchingMoreRef.current = true;
+        if (appendAbortControllerRef.current) {
+          appendAbortControllerRef.current.abort();
+        }
+      } else {
+        if (appendAbortControllerRef.current) {
+          appendAbortControllerRef.current.abort();
+          isFetchingMoreRef.current = false;
+          setIsLoadingMore(false);
+        }
+        if (abortControllerRef.current) {
+          abortControllerRef.current.abort();
+        }
+      }
+
+      const controller = new AbortController();
+      let timedOut = false;
+      const timeoutMs = opts.lite ? 11_000 : 14_500;
+      const requestTimeoutId = window.setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+      }, timeoutMs);
+
+      if (isAppend) {
+        appendAbortControllerRef.current = controller;
+        setIsLoadingMore(true);
+      } else {
+        abortControllerRef.current = controller;
+        if (isPullRefresh) {
+          setIsPullRefreshing(true);
+        } else if (!opts.silent) {
+          setIsLoading(true);
+        }
+        setErrorMessage(null);
+      }
+
+      const cacheKey = buildFeedCacheKey({
+        countryCode: opts.country,
+        currency: targetCurrency,
+        language: opts.lang,
+        category: opts.category,
+        query: sanitizeSearchQuery(opts.query),
+      });
+
+      try {
+        const res = await fetch('/api/compare', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${opts.token}`,
+          },
+          cache: 'no-store',
+          signal: controller.signal,
+          body: JSON.stringify({
+            query: sanitizeSearchQuery(opts.query),
+            countryCode: opts.country,
+            category: opts.category,
+            language: opts.lang,
+            page: opts.pageNum,
+            lite: Boolean(opts.lite),
+            targetCurrency,
+            preferenceProfile: buildServerPreferenceHint(tasteProfileRef.current),
+          }),
+        });
+
+        window.clearTimeout(requestTimeoutId);
+
+        if (res.status === 401) {
+          return;
+        }
+
+        const payload = await res.json();
+        if (!res.ok) {
+          throw new Error(payload?.error || errorTitleRef.current);
+        }
+
+        const data = payload as SearchResponse;
+        const incoming = Array.isArray(data.products) ? data.products : [];
+        const fetchedAt = data.fetchedAt ?? new Date().toISOString();
+
+        if (isAppend) {
+          const fresh: ProductResult[] = [];
+          for (const item of incoming) {
+            const keys = getProductDedupeKeys(item);
+            if (keys.some((k) => seenProductKeysRef.current.has(k))) {
+              continue;
+            }
+            for (const k of keys) {
+              seenProductKeysRef.current.add(k);
+            }
+            fresh.push(item);
+          }
+          if (fresh.length > 0) {
+            setProducts((prev) => {
+              const existingIds = new Set(prev.map((p) => p.id));
+              const nonColliding = fresh.filter((item) => {
+                if (existingIds.has(item.id)) return false;
+                existingIds.add(item.id);
+                return true;
+              });
+              return nonColliding.length > 0 ? [...prev, ...nonColliding] : prev;
+            });
+          }
+          setPage(opts.pageNum);
+          setHasMore(Boolean(data.hasMore));
+        } else if (opts.silent && !isPullRefresh) {
+          const freshByTitle = new Map<string, ProductResult>();
+          for (const item of incoming) {
+            freshByTitle.set(normalizeTitleKey(item.title), item);
+          }
+          const brandNew: ProductResult[] = [];
+          for (const item of incoming) {
+            const keys = getProductDedupeKeys(item);
+            if (keys.some((k) => seenProductKeysRef.current.has(k))) {
+              continue;
+            }
+            for (const k of keys) {
+              seenProductKeysRef.current.add(k);
+            }
+            brandNew.push(item);
+          }
+          setProducts((prev) => {
+            if (brandNew.length === 0 && prev.length > 0) {
+              let priceChanged = false;
+              const refreshedOnly = prev.map((existing) => {
+                const refreshed = freshByTitle.get(
+                  normalizeTitleKey(existing.title)
+                );
+                if (
+                  refreshed &&
+                  refreshed.formattedBestPrice !== existing.formattedBestPrice
+                ) {
+                  priceChanged = true;
+                  return { ...refreshed, id: existing.id };
+                }
+                return existing;
+              });
+              if (!priceChanged) {
+                return prev;
+              }
+              writeCachedFeed(cacheKey, {
+                products: refreshedOnly,
+                fetchedAt,
+                hasMore: Boolean(data.hasMore),
+              });
+              return refreshedOnly;
+            }
+
+            const updatedIds = new Set<string>();
+            const dedupedPrev: ProductResult[] = [];
+            for (const existing of prev) {
+              if (updatedIds.has(existing.id)) continue;
+              updatedIds.add(existing.id);
+              const refreshed = freshByTitle.get(
+                normalizeTitleKey(existing.title)
+              );
+              dedupedPrev.push(
+                refreshed ? { ...refreshed, id: existing.id } : existing
+              );
+            }
+            const uniqueBrandNew = brandNew.filter((item) => {
+              if (updatedIds.has(item.id)) return false;
+              updatedIds.add(item.id);
+              return true;
+            });
+            const updated =
+              dedupedPrev.length === 0
+                ? uniqueBrandNew
+                : [...uniqueBrandNew, ...dedupedPrev];
+            if (updated.length > 0) {
+              writeCachedFeed(cacheKey, {
+                products: updated,
+                fetchedAt,
+                hasMore: Boolean(data.hasMore),
+              });
+            }
+            return updated;
+          });
+        } else {
+          const nextSeen = new Set<string>();
+          const uniqueInitial: ProductResult[] = [];
+          for (const item of incoming) {
+            const keys = getProductDedupeKeys(item);
+            if (keys.some((k) => nextSeen.has(k))) {
+              continue;
+            }
+            for (const k of keys) {
+              nextSeen.add(k);
+            }
+            uniqueInitial.push(item);
+          }
+          seenProductKeysRef.current = nextSeen;
+          setProducts(uniqueInitial);
+          setPage(1);
+          setHasMore(Boolean(data.hasMore));
+          setIsLoading(false);
+          setIsPullRefreshing(false);
+          setPullDistance(0);
+          if (uniqueInitial.length > 0) {
+            writeCachedFeed(cacheKey, {
+              products: uniqueInitial,
+              fetchedAt,
+              hasMore: Boolean(data.hasMore),
+            });
+          }
+        }
+      } catch (err: unknown) {
+        window.clearTimeout(requestTimeoutId);
+        const isAbort = (err as { name?: string })?.name === 'AbortError';
+        if (isAbort && !timedOut) {
+          return;
+        }
+
+        // Slow-network resilience: auto-fallback to compact lite mode once if full fetch timed out
+        if (timedOut && !opts.lite && !isAppend && !opts.silent && !isPullRefresh) {
+          fetchLiveShopping({ ...opts, lite: true });
+          return;
+        }
+
+        // Stale-if-error fallback from IndexedDB/localStorage so user never gets stuck on slow 2G/3G
+        if (!isAppend && !opts.silent && !isPullRefresh) {
+          const fallbackCached = await readCachedFeedAsync(cacheKey, true);
+          if (fallbackCached && fallbackCached.products.length > 0) {
+            const fallbackSeen = new Set<string>();
+            for (const item of fallbackCached.products) {
+              for (const k of getProductDedupeKeys(item)) {
+                fallbackSeen.add(k);
+              }
+            }
+            seenProductKeysRef.current = fallbackSeen;
+            setProducts(fallbackCached.products);
+            setHasMore(fallbackCached.hasMore);
+            setErrorMessage(null);
+            return;
+          }
+
+          setErrorMessage(
+            timedOut
+              ? 'Connection is slow. Tap Try Again to reload deals.'
+              : err instanceof Error
+                ? err.message
+                : errorTitleRef.current
+          );
+          setProducts([]);
+        }
+      } finally {
+        window.clearTimeout(requestTimeoutId);
+        if (isAppend) {
+          if (appendAbortControllerRef.current === controller) {
+            isFetchingMoreRef.current = false;
+            setIsLoadingMore(false);
+          }
+        } else {
+          if (isPullRefresh) {
+            setIsPullRefreshing(false);
+            setPullDistance(0);
+          }
+          if (abortControllerRef.current === controller) {
+            setIsLoading(false);
+            setIsPullRefreshing(false);
+            setPullDistance(0);
+          }
+        }
+      }
+    },
+    []
+  );
+
+  // Instant 0ms localStorage + flicker-free IndexedDB hydration & live background sync
+  useEffect(() => {
+    if (!sessionToken) {
+      activeFeedSigRef.current = '';
+      return;
+    }
+
+    const feedSig = `${sessionToken}|${countryCode}|${effectiveCountry.currency}|${language}|${activeCategory}|${activeSearchQuery}`;
+    if (activeFeedSigRef.current === feedSig) {
+      return;
+    }
+    activeFeedSigRef.current = feedSig;
+
+    let active = true;
+    setPage(1);
+    setHasMore(true);
+
+    const cacheKey = buildFeedCacheKey({
+      countryCode,
+      currency: effectiveCountry.currency,
+      language,
+      category: activeCategory,
+      query: activeSearchQuery,
+    });
+    const cached = readCachedFeed(cacheKey);
+    if (cached && cached.products.length > 0) {
+      const cachedSeen = new Set<string>();
+      for (const item of cached.products) {
+        for (const k of getProductDedupeKeys(item)) {
+          cachedSeen.add(k);
+        }
+      }
+      seenProductKeysRef.current = cachedSeen;
+      setProducts(cached.products);
+      setHasMore(cached.hasMore);
+      setErrorMessage(null);
+      setIsLoading(false);
+      setIsPullRefreshing(false);
+      setPullDistance(0);
+      return () => {
+        active = false;
+      };
+    }
+
+    // Check IndexedDB BEFORE switching to skeletons so cached views never flash for a few milliseconds
+    void (async () => {
+      const idbCached = await readCachedFeedAsync(cacheKey);
+      if (!active) return;
+
+      if (idbCached && idbCached.products.length > 0) {
+        const cachedSeen = new Set<string>();
+        for (const item of idbCached.products) {
+          for (const k of getProductDedupeKeys(item)) {
+            cachedSeen.add(k);
+          }
+        }
+        seenProductKeysRef.current = cachedSeen;
+        setProducts(idbCached.products);
+        setHasMore(idbCached.hasMore);
+        setErrorMessage(null);
+        setIsLoading(false);
+        setIsPullRefreshing(false);
+        setPullDistance(0);
+        return;
+      }
+
+      fetchLiveShopping({
+        query: activeSearchQuery,
+        country: countryCode,
+        category: activeCategory,
+        lang: language,
+        pageNum: 1,
+        token: sessionToken,
+        lite: isLiteModeRef.current,
+      });
+    })();
+
+    return () => {
+      active = false;
+    };
+  }, [
+    sessionToken,
+    activeSearchQuery,
+    countryCode,
+    effectiveCountry.currency,
+    activeCategory,
+    language,
+    fetchLiveShopping,
+  ]);
+
+  const triggerPullRefresh = useCallback(() => {
+    if (!session || isPullRefreshingRef.current) return;
+    const rateCheck = refreshRateLimiterRef.current.checkAndRecord();
+    if (!rateCheck.allowed) {
+      setPullDistance(0);
+      setIsPullRefreshing(false);
+      setErrorMessage(
+        `Too many refresh requests. Please wait ${rateCheck.retryAfterSec}s before refreshing again.`
+      );
+      return;
+    }
+    setPage(1);
+    setHasMore(true);
+    setPullDistance(PULL_TRIGGER_PX);
+    fetchLiveShopping({
+      query: activeSearchQuery,
+      country: countryCode,
+      category: activeCategory,
+      lang: language,
+      pageNum: 1,
+      token: session.token,
+      lite: isLiteMode,
+      pullRefresh: true,
+    });
+  }, [
+    session,
+    activeSearchQuery,
+    countryCode,
+    activeCategory,
+    language,
+    isLiteMode,
+    fetchLiveShopping,
+  ]);
+
+  // Intentional touch-only Pull-to-Refresh gesture on Home tab (never triggered by wheel/click)
+  useEffect(() => {
+    if (!session || activeTab !== 'home') {
+      setPullDistance(0);
+      setIsPullRefreshing(false);
+      return;
+    }
+    const modalOpen = Boolean(detailProduct) || Boolean(checkoutState);
+    if (modalOpen) {
+      setPullDistance(0);
+      return;
+    }
+
+    const onTouchStart = (e: TouchEvent) => {
+      if (isPullRefreshingRef.current) return;
+      if (window.scrollY <= 0 && e.touches.length === 1) {
+        touchStartYRef.current = e.touches[0].clientY;
+      } else {
+        touchStartYRef.current = null;
+      }
+    };
+
+    const onTouchMove = (e: TouchEvent) => {
+      if (isPullRefreshingRef.current || touchStartYRef.current === null) return;
+      if (window.scrollY > 0) {
+        touchStartYRef.current = null;
+        if (pullDistanceRef.current !== 0) setPullDistance(0);
+        return;
+      }
+      const delta = e.touches[0].clientY - touchStartYRef.current;
+      if (delta > 12) {
+        setPullDistance(Math.min(88, delta * 0.45));
+      } else if (pullDistanceRef.current !== 0) {
+        setPullDistance(0);
+      }
+    };
+
+    const onTouchEnd = () => {
+      if (touchStartYRef.current === null) return;
+      touchStartYRef.current = null;
+      if (isPullRefreshingRef.current) return;
+      if (pullDistanceRef.current >= PULL_TRIGGER_PX) {
+        triggerPullRefresh();
+      } else {
+        setPullDistance(0);
+      }
+    };
+
+    window.addEventListener('touchstart', onTouchStart, { passive: true });
+    window.addEventListener('touchmove', onTouchMove, { passive: true });
+    window.addEventListener('touchend', onTouchEnd, { passive: true });
+    window.addEventListener('touchcancel', onTouchEnd, { passive: true });
+
+    return () => {
+      window.removeEventListener('touchstart', onTouchStart);
+      window.removeEventListener('touchmove', onTouchMove);
+      window.removeEventListener('touchend', onTouchEnd);
+      window.removeEventListener('touchcancel', onTouchEnd);
+    };
+  }, [session, activeTab, detailProduct, checkoutState, triggerPullRefresh]);
+
+  // Infinite scroll observer
+  useEffect(() => {
+    const sentinel = loadMoreRef.current;
+    if (
+      !session ||
+      activeTab !== 'home' ||
+      !sentinel ||
+      isLoading ||
+      !hasMore
+    ) {
+      return;
+    }
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[0];
+        if (
+          entry?.isIntersecting &&
+          !isFetchingMoreRef.current &&
+          !isLoading &&
+          hasMore
+        ) {
+          fetchLiveShopping({
+            query: activeSearchQuery,
+            country: countryCode,
+            category: activeCategory,
+            lang: language,
+            pageNum: page + 1,
+            token: session.token,
+            lite: isLiteMode,
+            append: true,
+          });
+        }
+      },
+      { rootMargin: '500px 0px' }
+    );
+
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [
+    session,
+    activeTab,
+    activeSearchQuery,
+    countryCode,
+    activeCategory,
+    language,
+    isLiteMode,
+    page,
+    hasMore,
+    isLoading,
+    fetchLiveShopping,
+  ]);
+
+  const handleManualLanguageSelect = (lang: LanguageCode) => {
+    userOverrodeGeoRef.current = true;
+    setLanguage(lang);
+  };
+
+  const triggerSearchForQuery = (rawQuery: string) => {
+    if (!session) return;
+    setActiveTab('home');
+    const clean = sanitizeSearchQuery(rawQuery);
+    if (!clean) {
+      setInputQuery('');
+      setActiveSearchQuery('');
+      return;
+    }
+
+    const rateCheck = searchRateLimiterRef.current.checkAndRecord();
+    if (!rateCheck.allowed) {
+      setErrorMessage(
+        `Search rate limit reached. Please wait ${rateCheck.retryAfterSec}s before searching again.`
+      );
+      return;
+    }
+
+    setTasteProfile((prev) => recordSearchSignal(prev, clean, activeCategory));
+    setInputQuery(clean);
+    if (clean === activeSearchQuery) {
+      setPage(1);
+      setHasMore(true);
+      fetchLiveShopping({
+        query: clean,
+        country: countryCode,
+        category: activeCategory,
+        lang: language,
+        pageNum: 1,
+        token: session.token,
+        lite: isLiteMode,
+      });
+      return;
+    }
+    setActiveSearchQuery(clean);
+  };
+
+  const handleSearchSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    triggerSearchForQuery(inputQuery);
+  };
+
+  const handleVoiceSearch = (transcript: string) => {
+    triggerSearchForQuery(transcript);
+  };
+
+  const handleClearSearch = () => {
+    setActiveTab('home');
+    setInputQuery('');
+    setActiveSearchQuery('');
+    setActiveCategory('all');
+    setActiveService(null);
+    setSortBy(null);
+  };
+
+  const handleSelectCategory = (cat: CategoryId) => {
+    setTasteProfile((prev) => recordCategorySignal(prev, cat));
+    setActiveTab('home');
+    setInputQuery('');
+    setActiveSearchQuery('');
+    setActiveCategory(cat);
+  };
+
+  const handleSelectService = (svc: QuickServiceId) => {
+    setActiveTab('home');
+    setActiveService((prev) => (prev === svc ? null : svc));
+
+    if (svc === 'top_ranking') {
+      setSortBy('highest_rated');
+    } else if (svc === 'best_price') {
+      setSortBy('lowest_price');
+    } else if (svc === 'new_arrivals') {
+      setSortBy(null);
+      triggerPullRefresh();
+    } else if (svc === 'ready_to_ship') {
+      setSortBy(null);
+      if (activeSearchQuery) {
+        setInputQuery('');
+        setActiveSearchQuery('');
+      } else {
+        triggerPullRefresh();
+      }
+    }
+  };
+
+  const savedTitleSet = useMemo(() => {
+    const set = new Set<string>();
+    for (const item of favorites) {
+      set.add(item.id);
+      const norm = normalizeTitleKey(item.title);
+      if (norm) set.add(`t:${norm}`);
+    }
+    return set;
+  }, [favorites]);
+
+  const isProductSaved = useCallback(
+    (product: ProductResult) => {
+      if (savedTitleSet.has(product.id)) return true;
+      const norm = normalizeTitleKey(product.title);
+      return Boolean(norm && savedTitleSet.has(`t:${norm}`));
+    },
+    [savedTitleSet]
+  );
+
+  const favoritesRef = useRef<ProductResult[]>(favorites);
+  favoritesRef.current = favorites;
+
+  const handleToggleSave = useCallback(
+    async (product: ProductResult) => {
+      if (!session) return;
+      const normTarget = normalizeTitleKey(product.title);
+      const prev = favoritesRef.current;
+      const exists = prev.some(
+        (item) =>
+          item.id === product.id ||
+          (normTarget && normalizeTitleKey(item.title) === normTarget)
+      );
+      const nextFavorites = exists
+        ? prev.filter(
+            (item) =>
+              item.id !== product.id &&
+              (!normTarget || normalizeTitleKey(item.title) !== normTarget)
+          )
+        : [product, ...prev];
+
+      if (!exists) {
+        setTasteProfile((cur) =>
+          recordProductInteractionSignal(cur, product, products, 2.0)
+        );
+      }
+
+      favoritesRef.current = nextFavorites;
+      setFavorites(nextFavorites);
+
+      try {
+        await fetch('/api/user/favorites', {
+          method: 'PUT',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${session.token}`,
+          },
+          body: JSON.stringify({ favorites: nextFavorites }),
+        });
+      } catch {
+        // Optimistic update preserved locally
+      }
+    },
+    [session]
+  );
+
+  const cartRef = useRef<CartItem[]>(cart);
+  cartRef.current = cart;
+
+  const syncCartToServer = useCallback(
+    async (nextCart: CartItem[]) => {
+      if (!session) return;
+      try {
+        await fetch('/api/user/cart', {
+          method: 'PUT',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${session.token}`,
+          },
+          body: JSON.stringify({ cart: nextCart }),
+        });
+      } catch {
+        // Keep optimistic cart state locally
+      }
+    },
+    [session]
+  );
+
+  const handleAddToCart = useCallback(
+    (product: ProductResult, storeIndex = 0, quantity = 1) => {
+      const safeStoreIndex = Math.max(
+        0,
+        Math.min(product.offers.length - 1, storeIndex)
+      );
+      const storeName =
+        product.offers[safeStoreIndex]?.storeName ?? product.bestStore;
+      const normTitle = normalizeTitleKey(product.title);
+      const prev = cartRef.current;
+      const existingIdx = prev.findIndex(
+        (item) =>
+          normalizeTitleKey(item.product.title) === normTitle &&
+          (item.product.offers[item.storeIndex]?.storeName ?? '') === storeName
+      );
+
+      let nextCart: CartItem[];
+      if (existingIdx >= 0) {
+        nextCart = prev.map((item, idx) =>
+          idx === existingIdx
+            ? { ...item, quantity: Math.min(20, item.quantity + quantity) }
+            : item
+        );
+      } else {
+        const newItem: CartItem = {
+          id: `${normTitle || product.id}-${storeName}-${Date.now()}`,
+          product,
+          storeIndex: safeStoreIndex,
+          quantity: Math.max(1, Math.min(20, quantity)),
+        };
+        nextCart = [newItem, ...prev];
+      }
+
+      cartRef.current = nextCart;
+      setCart(nextCart);
+      setTasteProfile((cur) =>
+        recordProductInteractionSignal(cur, product, products, 2.5)
+      );
+      syncCartToServer(nextCart);
+    },
+    [syncCartToServer, products]
+  );
+
+  const handleUpdateCartQuantity = useCallback(
+    (cartItemId: string, delta: number) => {
+      const nextCart = cartRef.current
+        .map((item) =>
+          item.id === cartItemId
+            ? {
+                ...item,
+                quantity: Math.max(0, Math.min(20, item.quantity + delta)),
+              }
+            : item
+        )
+        .filter((item) => item.quantity > 0);
+      cartRef.current = nextCart;
+      setCart(nextCart);
+      syncCartToServer(nextCart);
+    },
+    [syncCartToServer]
+  );
+
+  const handleSelectCartStore = useCallback(
+    (cartItemId: string, storeIndex: number) => {
+      const nextCart = cartRef.current.map((item) =>
+        item.id === cartItemId ? { ...item, storeIndex } : item
+      );
+      cartRef.current = nextCart;
+      setCart(nextCart);
+      syncCartToServer(nextCart);
+    },
+    [syncCartToServer]
+  );
+
+  const handleRemoveCartItem = useCallback(
+    (cartItemId: string) => {
+      const nextCart = cartRef.current.filter((item) => item.id !== cartItemId);
+      cartRef.current = nextCart;
+      setCart(nextCart);
+      syncCartToServer(nextCart);
+    },
+    [syncCartToServer]
+  );
+
+  const handleClearCart = useCallback(() => {
+    cartRef.current = [];
+    setCart([]);
+    syncCartToServer([]);
+  }, [syncCartToServer]);
+
+  const handleSaveProfile = async (nextProfile: UserProfile) => {
+    if (!session) return;
+    const res = await fetch('/api/user/profile', {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${session.token}`,
+      },
+      body: JSON.stringify(nextProfile),
+    });
+    const payload = (await res.json()) as {
+      error?: string;
+      profile?: UserProfile;
+    };
+    if (!res.ok || !payload.profile) {
+      throw new Error(payload?.error || 'Could not update profile.');
+    }
+    setUserProfile(payload.profile);
+    if (payload.profile.defaultCurrency) {
+      try {
+        window.localStorage.setItem('pricehub_custom_currency_v1', '1');
+      } catch {
+        // Ignore storage errors
+      }
+    }
+    if (payload.profile.defaultCurrency !== userProfile.defaultCurrency) {
+      clearFeedCache();
+    }
+    const updatedSession: AuthSession = {
+      ...session,
+      email: payload.profile.email || session.email,
+      profile: payload.profile,
+    };
+    setSession(updatedSession);
+    writeStoredUserSession(updatedSession);
+  };
+
+  const handleUpdateAlerts = async (nextAlerts: AlertPreferences) => {
+    setAlertPreferences(nextAlerts);
+    if (!session) return;
+    try {
+      await fetch('/api/user/alerts', {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${session.token}`,
+        },
+        body: JSON.stringify(nextAlerts),
+      });
+    } catch {
+      // Keep local optimistic preference
+    }
+  };
+
+  const handleToggleTwoFactor = async (enabled: boolean) => {
+    setSecurityPreferences({ twoFactorEnabled: enabled });
+    if (!session) return;
+    try {
+      await fetch('/api/user/security', {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${session.token}`,
+        },
+        body: JSON.stringify({ twoFactorEnabled: enabled }),
+      });
+    } catch {
+      // Keep optimistic toggle
+    }
+  };
+
+  const handleChangePassword = async (
+    currentPassword: string,
+    newPassword: string
+  ) => {
+    if (!session) return;
+    const identifier = (
+      userProfile.email ||
+      session.email ||
+      session.phone ||
+      ''
+    )
+      .trim()
+      .toLowerCase();
+    const currentPasswordHash = currentPassword
+      ? await sha256HashPassword(identifier, currentPassword)
+      : '';
+    const newPasswordHash = await sha256HashPassword(identifier, newPassword);
+
+    const res = await fetch('/api/auth/password', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${session.token}`,
+      },
+      body: JSON.stringify({
+        currentPasswordHash,
+        newPasswordHash,
+      }),
+    });
+    const payload = (await res.json()) as { error?: string };
+    if (!res.ok) {
+      throw new Error(payload?.error || 'Could not update password.');
+    }
+  };
+
+  const handleClearSearchHistory = async () => {
+    if (!session) return;
+    setInputQuery('');
+    setActiveSearchQuery('');
+    try {
+      await fetch('/api/user/security', {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${session.token}`,
+        },
+        body: JSON.stringify({ clearSearchHistory: true }),
+      });
+    } catch {
+      // Ignore network errors
+    }
+  };
+
+  const handleClearAppCache = () => {
+    clearFeedCache();
+  };
+
+  const handleLogout = async () => {
+    if (abortControllerRef.current) abortControllerRef.current.abort();
+    if (appendAbortControllerRef.current) appendAbortControllerRef.current.abort();
+    writeStoredUserSession(null);
+    setSession(null);
+    setProducts([]);
+    setFavorites([]);
+    setCart([]);
+    setOrders([]);
+    setDetailProduct(null);
+    setCheckoutState(null);
+    setActiveTab('home');
+    setInputQuery('');
+    setActiveSearchQuery('');
+    setActiveCategory('all');
+    try {
+      await fetch('/api/auth/logout', { method: 'POST' });
+    } catch {
+      // Ignore network errors on logout
+    }
+  };
+
+  const sortedProducts = useMemo(() => {
+    const trimmedSearch = activeSearchQuery.trim();
+    const baseProducts = trimmedSearch
+      ? products.filter((p) => strictMatchesSearchQuery(p.title, trimmedSearch))
+      : products;
+
+    if (sortBy === 'lowest_price' || sortBy === 'highest_rated') {
+      const seenIds = new Set<string>();
+      const unique: ProductResult[] = [];
+      for (const p of baseProducts) {
+        if (!p.id || seenIds.has(p.id)) continue;
+        seenIds.add(p.id);
+        unique.push(p);
+      }
+      if (sortBy === 'lowest_price') {
+        unique.sort((a, b) => a.bestPrice - b.bestPrice);
+      } else {
+        unique.sort((a, b) => {
+          if (b.rating !== a.rating) return b.rating - a.rating;
+          return b.reviewCount - a.reviewCount;
+        });
+      }
+      return unique;
+    }
+
+    if (trimmedSearch) {
+      return [...baseProducts].sort(
+        (a, b) =>
+          scoreStrictSearchMatch(b.title, trimmedSearch) -
+          scoreStrictSearchMatch(a.title, trimmedSearch)
+      );
+    }
+
+    return rankSmartFeed(baseProducts, tasteProfile, {
+      isDefaultHome: !trimmedSearch && activeCategory === 'all',
+    });
+  }, [products, sortBy, tasteProfile, activeSearchQuery, activeCategory]);
+
+  const cartItemCount = useMemo(
+    () => cart.reduce((sum, item) => sum + item.quantity, 0),
+    [cart]
+  );
+
+  return (
+    <>
+      {authChecking ? (
+        <div className="min-h-screen flex flex-col bg-neutral-100/80 dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100">
+          <Navbar
+            query={inputQuery}
+            onQueryChange={setInputQuery}
+            onSearchSubmit={(e) => e.preventDefault()}
+            onVoiceSearch={() => {}}
+            onClearSearch={() => {}}
+            countryCode={countryCode}
+            language={language}
+            onSelectLanguage={handleManualLanguageSelect}
+            isDark={isDark}
+            onToggleDark={() => setIsDark((prev) => !prev)}
+            t={t}
+          />
+          <div className="flex-1 max-w-[1440px] w-full mx-auto px-3 sm:px-6 lg:px-8 py-6">
+            <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2.5 sm:gap-4">
+              {[0, 1, 2, 3, 4, 5, 6, 7].map((idx) => (
+                <ProductSkeleton key={idx} />
+              ))}
+            </div>
+          </div>
+        </div>
+      ) : !session ? (
+        /* Step 2: Dual Phone OTP & Email/Password Login Gate */
+        <AuthGate
+          detectedCountryCode={countryCode}
+          defaultCurrency={effectiveCountry.currency}
+          isDark={isDark}
+          onToggleDark={() => setIsDark((prev) => !prev)}
+          onAuthenticated={(newSession) => {
+            writeStoredUserSession(newSession);
+            setSession(newSession);
+            if (newSession.profile) setUserProfile(newSession.profile);
+            if (newSession.alerts) setAlertPreferences(newSession.alerts);
+            if (newSession.security) setSecurityPreferences(newSession.security);
+            setActiveTab('home');
+          }}
+        />
+      ) : (
+        /* Steps 3-6: Alibaba-Style Authenticated App Shell */
+        <div className="min-h-screen flex flex-col bg-neutral-100/80 dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 transition-colors pb-18">
+          <Navbar
+            query={inputQuery}
+            onQueryChange={setInputQuery}
+            onSearchSubmit={handleSearchSubmit}
+            onVoiceSearch={handleVoiceSearch}
+            onClearSearch={handleClearSearch}
+            countryCode={countryCode}
+            language={language}
+            onSelectLanguage={handleManualLanguageSelect}
+            isDark={isDark}
+            onToggleDark={() => setIsDark((prev) => !prev)}
+            t={t}
+          />
+
+          {activeTab === 'home' && (
+            <HeroSection
+              activeCategory={activeCategory}
+              activeService={activeService}
+              onSelectCategory={handleSelectCategory}
+              onSelectService={handleSelectService}
+              t={t}
+            />
+          )}
+
+          <main className="flex-1 max-w-[1440px] w-full mx-auto px-3 sm:px-6 lg:px-8 py-4">
+            {activeTab === 'home' ? (
+              <>
+                {/* Pull-to-Refresh Spinner (shown strictly during active touch pull-to-refresh) */}
+                {(pullDistance > 12 || isPullRefreshing) && !isLoading && products.length > 0 && (
+                  <div
+                    className="overflow-hidden flex items-center justify-center"
+                    style={{
+                      height: isPullRefreshing
+                        ? 44
+                        : Math.max(0, Math.round(pullDistance)),
+                      opacity: isPullRefreshing
+                        ? 1
+                        : Math.min(1, pullDistance / PULL_TRIGGER_PX),
+                    }}
+                    aria-live="polite"
+                  >
+                    <div className="w-9 h-9 rounded-full bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 shadow-sm flex items-center justify-center text-red-600 dark:text-red-400">
+                      {isPullRefreshing ? (
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                      ) : (
+                        <ArrowDown
+                          className={`w-4 h-4 transition-transform duration-150 ${
+                            pullDistance >= PULL_TRIGGER_PX ? 'rotate-180' : ''
+                          }`}
+                        />
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {/* "Just For You" Section Header & Sort Controls (Clean, Zero Status Text) */}
+                <div className="flex flex-wrap items-center justify-between gap-2.5 mb-3.5">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    {activeSearchQuery.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={handleClearSearch}
+                        className="inline-flex items-center gap-1 text-xs font-semibold text-red-600 dark:text-red-400 hover:underline cursor-pointer shrink-0"
+                      >
+                        <ArrowLeft className="w-3.5 h-3.5 rtl:rotate-180" />
+                        <span>{t.backToTrending}</span>
+                      </button>
+                    )}
+
+                    <h1 className="font-display text-base sm:text-lg font-extrabold tracking-tight text-zinc-900 dark:text-zinc-50 truncate">
+                      {activeSearchQuery.length > 0
+                        ? `${t.resultsFor} "${activeSearchQuery}"`
+                        : t.justForYou}
+                    </h1>
+                  </div>
+
+                  <div
+                    className="inline-flex items-center p-1 rounded-lg bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 shrink-0"
+                    role="group"
+                    aria-label={t.sortBy}
+                  >
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setSortBy((prev) =>
+                          prev === 'lowest_price' ? null : 'lowest_price'
+                        )
+                      }
+                      className={`px-2.5 sm:px-3 py-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                        sortBy === 'lowest_price'
+                          ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900 font-semibold'
+                          : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
+                      }`}
+                    >
+                      {t.lowestPrice}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setSortBy((prev) =>
+                          prev === 'highest_rated' ? null : 'highest_rated'
+                        )
+                      }
+                      className={`px-2.5 sm:px-3 py-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                        sortBy === 'highest_rated'
+                          ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900 font-semibold'
+                          : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
+                      }`}
+                    >
+                      {t.highestRated}
+                    </button>
+                  </div>
+                </div>
+
+                {/* Loading Skeletons (2 cols mobile, 4 cols desktop) */}
+                {isLoading && (
+                  <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2.5 sm:gap-4">
+                    {[0, 1, 2, 3, 4, 5, 6, 7].map((idx) => (
+                      <ProductSkeleton key={idx} />
+                    ))}
+                  </div>
+                )}
+
+                {/* Error State */}
+                {!isLoading && errorMessage && (
+                  <div className="rounded-xl border border-rose-200 dark:border-rose-900/60 bg-white dark:bg-zinc-900 p-6 sm:p-8 text-center max-w-xl mx-auto my-8">
+                    <AlertCircle className="w-8 h-8 text-rose-600 dark:text-rose-400 mx-auto mb-3" />
+                    <h2 className="font-display text-base font-semibold text-zinc-900 dark:text-zinc-100">
+                      {t.errorTitle}
+                    </h2>
+                    <p className="mt-1.5 text-sm text-zinc-600 dark:text-zinc-300">
+                      {errorMessage}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        fetchLiveShopping({
+                          query: activeSearchQuery,
+                          country: countryCode,
+                          category: activeCategory,
+                          lang: language,
+                          pageNum: 1,
+                          token: session.token,
+                          lite: isLiteMode,
+                        })
+                      }
+                      className="mt-4 inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#DC4B57] hover:bg-[#C93B47] text-white text-sm font-medium transition-colors cursor-pointer"
+                    >
+                      <span>{t.retryButton}</span>
+                    </button>
+                  </div>
+                )}
+
+                {/* Empty State */}
+                {!isLoading && !errorMessage && sortedProducts.length === 0 && (
+                  <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-10 text-center max-w-lg mx-auto my-8">
+                    <SearchX className="w-9 h-9 text-zinc-400 mx-auto mb-3" />
+                    <h2 className="font-display text-base font-semibold text-zinc-900 dark:text-zinc-100">
+                      {t.noResultsTitle}
+                    </h2>
+                    <p className="mt-1.5 text-sm text-zinc-500 dark:text-zinc-400">
+                      {t.noResultsBody}
+                    </p>
+                  </div>
+                )}
+
+                {/* "Just For You" Infinite Product Grid (2 cols mobile, 4 cols desktop) */}
+                {!isLoading && !errorMessage && sortedProducts.length > 0 && (
+                  <>
+                    <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2.5 sm:gap-4">
+                      {sortedProducts.map((product, idx) => (
+                        <ProductCard
+                          key={product.id}
+                          product={product}
+                          index={idx}
+                          isSaved={isProductSaved(product)}
+                          isLiteMode={isLiteMode}
+                          onOpenDetail={(p) => {
+                            setTasteProfile((prev) =>
+                              recordProductInteractionSignal(
+                                prev,
+                                p,
+                                sortedProducts,
+                                1.8
+                              )
+                            );
+                            setDetailProduct(p);
+                          }}
+                          onToggleSave={handleToggleSave}
+                          onOrderNow={(p) => {
+                            setTasteProfile((prev) =>
+                              recordProductInteractionSignal(
+                                prev,
+                                p,
+                                sortedProducts,
+                                3.0
+                              )
+                            );
+                            setCheckoutState({
+                              product: p,
+                              storeIndex: 0,
+                              quantity: 1,
+                              isCart: false,
+                            });
+                          }}
+                          t={t}
+                        />
+                      ))}
+                    </div>
+
+                    {isLoadingMore && (
+                      <div className="mt-4">
+                        <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2.5 sm:gap-4">
+                          {[0, 1, 2, 3].map((idx) => (
+                            <ProductSkeleton key={`more-${idx}`} />
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    <div
+                      ref={loadMoreRef}
+                      className="h-8 w-full"
+                      aria-hidden="true"
+                    />
+                  </>
+                )}
+              </>
+            ) : activeTab === 'rewards' ? (
+              <RewardsGiveawayView
+                authToken={session.token}
+                selectedCountry={effectiveCountry}
+                onBrowseHome={() => setActiveTab('home')}
+              />
+            ) : activeTab === 'saved' ? (
+              <SavedView
+                savedItems={favorites}
+                onOpenDetail={(p) => setDetailProduct(p)}
+                onRemoveItem={handleToggleSave}
+                onAddToCart={(p) => handleAddToCart(p, 0, 1)}
+                onOrderItem={(p) =>
+                  setCheckoutState({
+                    product: p,
+                    storeIndex: 0,
+                    quantity: 1,
+                    isCart: false,
+                  })
+                }
+                onBrowseHome={() => setActiveTab('home')}
+                t={t}
+              />
+            ) : activeTab === 'cart' ? (
+              <CartView
+                cartItems={cart}
+                selectedCountry={effectiveCountry}
+                onUpdateQuantity={handleUpdateCartQuantity}
+                onSelectStore={handleSelectCartStore}
+                onRemoveItem={handleRemoveCartItem}
+                onCheckoutCart={() =>
+                  setCheckoutState({
+                    product: null,
+                    storeIndex: 0,
+                    quantity: 1,
+                    isCart: true,
+                  })
+                }
+                onBrowseHome={() => setActiveTab('home')}
+                t={t}
+              />
+            ) : activeTab === 'orders' ? (
+              <OrdersView
+                orders={orders}
+                onBrowseHome={() => setActiveTab('home')}
+                t={t}
+              />
+            ) : (
+              <SettingsView
+                userEmail={session.email}
+                countryCode={countryCode}
+                language={language}
+                onSelectLanguage={handleManualLanguageSelect}
+                isDark={isDark}
+                onToggleDark={() => setIsDark((prev) => !prev)}
+                savedCount={favorites.length}
+                ordersCount={orders.length}
+                userProfile={userProfile}
+                alertPreferences={alertPreferences}
+                securityPreferences={securityPreferences}
+                onSaveProfile={handleSaveProfile}
+                onUpdateAlerts={handleUpdateAlerts}
+                onToggleTwoFactor={handleToggleTwoFactor}
+                onChangePassword={handleChangePassword}
+                onClearSearchHistory={handleClearSearchHistory}
+                onClearAppCache={handleClearAppCache}
+                onGoToSaved={() => setActiveTab('saved')}
+                onGoToOrders={() => setActiveTab('orders')}
+                onLogout={handleLogout}
+                t={t}
+              />
+            )}
+          </main>
+
+          <Footer t={t} />
+
+          {/* Step 6: Sticky 5-Tab Alibaba-Style Bottom Navigation Bar */}
+          <BottomNav
+            activeTab={activeTab}
+            onSelectTab={(tab) => {
+              setActiveTab(tab);
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            savedCount={favorites.length}
+            cartCount={cartItemCount}
+            ordersCount={orders.length}
+            t={t}
+          />
+
+          {/* Step 4: Alibaba-Style Product Detail Page */}
+          <ProductDetailModal
+            product={detailProduct}
+            isSaved={detailProduct ? isProductSaved(detailProduct) : false}
+            onClose={() => setDetailProduct(null)}
+            onToggleSave={handleToggleSave}
+            onAddToCart={handleAddToCart}
+            onStartOrder={(p, storeIndex, quantity) =>
+              setCheckoutState({
+                product: p,
+                storeIndex,
+                quantity,
+                isCart: false,
+              })
+            }
+            t={t}
+          />
+
+          {/* Step 5: Full Alibaba Checkout Flow */}
+          <CheckoutModal
+            product={checkoutState && !checkoutState.isCart ? checkoutState.product : null}
+            initialStoreIndex={checkoutState?.storeIndex ?? 0}
+            initialQuantity={checkoutState?.quantity ?? 1}
+            cartItems={checkoutState?.isCart ? cart : undefined}
+            selectedCountry={effectiveCountry}
+            userProfile={userProfile}
+            authToken={session.token}
+            onClose={() => setCheckoutState(null)}
+            onOrderConfirmed={(newOrder, updatedOrders) => {
+              setOrders(
+                updatedOrders.length > 0 ? updatedOrders : [newOrder, ...orders]
+              );
+            }}
+            onClearCart={handleClearCart}
+            onViewOrders={() => setActiveTab('orders')}
+          />
+        </div>
+      )}
+    </>
+  );
+}

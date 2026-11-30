@@ -1,0 +1,6 @@
+{
+  "name": "PriceHub Global",
+  "description": "Real-time global price comparison across 195+ countries and local stores with live web search.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
