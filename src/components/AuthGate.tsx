@@ -32,6 +32,13 @@ import {
   validateEmail,
   validatePasswordStrength,
 } from '../utils/security';
+import {
+  localLoginEmail,
+  localSendPhoneOtp,
+  localSignupEmail,
+  localVerifyPhoneOtp,
+  tryFetchJson,
+} from '../utils/localAuthFallback';
 import { PriceHubBrand } from './Logo';
 
 export interface AuthSession {
@@ -174,19 +181,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
         }
       })();
 
-      const res = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          email: cleanEmail,
-          passwordHash,
-          dialCode: getDialCodeForCountry(detectedCountryCode),
-          defaultCurrency,
-          ...(emailMode === 'signup' && pendingRef ? { referralCode: pendingRef } : {}),
-        }),
-      });
-
-      const payload = (await res.json()) as {
+      type EmailAuthPayload = {
         error?: string;
         email?: string;
         token?: string;
@@ -195,8 +190,42 @@ export const AuthGate: React.FC<AuthGateProps> = ({
         security?: SecurityPreferences;
       };
 
-      if (!res.ok || !payload.token || !payload.email) {
-        throw new Error(payload?.error || 'Authentication failed.');
+      const dialCode = getDialCodeForCountry(detectedCountryCode);
+      const result = await tryFetchJson<EmailAuthPayload>(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: cleanEmail,
+          passwordHash,
+          dialCode,
+          defaultCurrency,
+          ...(emailMode === 'signup' && pendingRef ? { referralCode: pendingRef } : {}),
+        }),
+      });
+
+      let payload: EmailAuthPayload;
+      if (result.status === 'unavailable') {
+        const localRes =
+          emailMode === 'signup'
+            ? await localSignupEmail({
+                email: cleanEmail,
+                passwordHash,
+                dialCode,
+                defaultCurrency,
+              })
+            : await localLoginEmail({
+                email: cleanEmail,
+                passwordHash,
+              });
+        if (!localRes.ok || !localRes.token || !localRes.email) {
+          throw new Error(localRes.error || 'Authentication failed.');
+        }
+        payload = localRes;
+      } else {
+        if (!result.ok || !result.data.token || !result.data.email) {
+          throw new Error(result.data?.error || 'Authentication failed.');
+        }
+        payload = result.data;
       }
 
       try {
@@ -206,8 +235,8 @@ export const AuthGate: React.FC<AuthGateProps> = ({
       }
       authRateLimiterRef.current.reset();
       onAuthenticated({
-        email: payload.email,
-        token: payload.token,
+        email: payload.email!,
+        token: payload.token!,
         profile: payload.profile,
         alerts: payload.alerts,
         security: payload.security,
@@ -244,21 +273,39 @@ export const AuthGate: React.FC<AuthGateProps> = ({
 
     setIsSubmitting(true);
     try {
-      const res = await fetch('/api/auth/phone/send-otp', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          phoneCountryCode: activeDialOption.dialCode,
-          phoneNumber: normalizeLocalPhoneDigits(phoneNumber),
-        }),
-      });
-      const payload = (await res.json()) as {
+      type SendOtpPayload = {
         ok?: boolean;
         error?: string;
         demoOtp?: string;
       };
-      if (!res.ok || !payload.ok) {
-        throw new Error(payload?.error || 'Could not send OTP.');
+      const cleanDigits = normalizeLocalPhoneDigits(phoneNumber);
+      const result = await tryFetchJson<SendOtpPayload>(
+        '/api/auth/phone/send-otp',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            phoneCountryCode: activeDialOption.dialCode,
+            phoneNumber: cleanDigits,
+          }),
+        }
+      );
+
+      let payload: SendOtpPayload;
+      if (result.status === 'unavailable') {
+        const localRes = localSendPhoneOtp({
+          phoneCountryCode: activeDialOption.dialCode,
+          phoneNumber: cleanDigits,
+        });
+        if (!localRes.ok) {
+          throw new Error(localRes.error || 'Could not send OTP.');
+        }
+        payload = localRes;
+      } else {
+        if (!result.ok || !result.data.ok) {
+          throw new Error(result.data?.error || 'Could not send OTP.');
+        }
+        payload = result.data;
       }
 
       setOtpSent(true);
@@ -295,19 +342,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
         }
       })();
 
-      const res = await fetch('/api/auth/phone/verify-otp', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          phoneCountryCode: activeDialOption.dialCode,
-          phoneNumber: normalizeLocalPhoneDigits(phoneNumber),
-          otp: cleanOtp,
-          defaultCurrency,
-          ...(pendingRef ? { referralCode: pendingRef } : {}),
-        }),
-      });
-
-      const payload = (await res.json()) as {
+      type VerifyOtpPayload = {
         error?: string;
         email?: string;
         phone?: string;
@@ -316,9 +351,39 @@ export const AuthGate: React.FC<AuthGateProps> = ({
         alerts?: AlertPreferences;
         security?: SecurityPreferences;
       };
+      const cleanDigits = normalizeLocalPhoneDigits(phoneNumber);
+      const result = await tryFetchJson<VerifyOtpPayload>(
+        '/api/auth/phone/verify-otp',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            phoneCountryCode: activeDialOption.dialCode,
+            phoneNumber: cleanDigits,
+            otp: cleanOtp,
+            defaultCurrency,
+            ...(pendingRef ? { referralCode: pendingRef } : {}),
+          }),
+        }
+      );
 
-      if (!res.ok || !payload.token) {
-        throw new Error(payload?.error || 'Verification failed.');
+      let payload: VerifyOtpPayload;
+      if (result.status === 'unavailable') {
+        const localRes = await localVerifyPhoneOtp({
+          phoneCountryCode: activeDialOption.dialCode,
+          phoneNumber: cleanDigits,
+          otp: cleanOtp,
+          defaultCurrency,
+        });
+        if (!localRes.ok || !localRes.token) {
+          throw new Error(localRes.error || 'Verification failed.');
+        }
+        payload = localRes;
+      } else {
+        if (!result.ok || !result.data.token) {
+          throw new Error(result.data?.error || 'Verification failed.');
+        }
+        payload = result.data;
       }
 
       try {
@@ -330,7 +395,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
       onAuthenticated({
         email: payload.email || payload.phone || 'Verified Member',
         phone: payload.phone,
-        token: payload.token,
+        token: payload.token!,
         profile: payload.profile,
         alerts: payload.alerts,
         security: payload.security,

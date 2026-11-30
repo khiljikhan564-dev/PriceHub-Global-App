@@ -57,6 +57,14 @@ import {
   sanitizeStoredSession,
   sha256HashPassword,
 } from './utils/security';
+import {
+  isLocalFallbackToken,
+  localChangePassword,
+  localGetAccountState,
+  localSyncAccountData,
+  localUpdateProfile,
+  tryFetchJson,
+} from './utils/localAuthFallback';
 import type {
   AlertPreferences,
   AppTab,
@@ -362,10 +370,32 @@ export default function App() {
     document.documentElement.lang = langMeta.code;
   }, [language]);
 
-  // Persist user session in localStorage & validate cleanly with server (bounded timeout for slow 2G/3G)
+  // Persist user session in localStorage & validate cleanly with server or local fallback
   useEffect(() => {
     let active = true;
     const saved = readStoredUserSession();
+
+    const applyLocalSavedSession = () => {
+      if (!active || !saved) return;
+      const localRecord = localGetAccountState(saved);
+      const nextSession: AuthSession = {
+        ...saved,
+        profile: localRecord?.profile || saved.profile,
+        alerts: localRecord?.alerts || saved.alerts,
+        security: localRecord?.security || saved.security,
+      };
+      setSession(nextSession);
+      if (nextSession.profile) setUserProfile(nextSession.profile);
+      if (nextSession.alerts) setAlertPreferences(nextSession.alerts);
+      if (nextSession.security) setSecurityPreferences(nextSession.security);
+    };
+
+    if (saved && isLocalFallbackToken(saved.token)) {
+      applyLocalSavedSession();
+      setAuthChecking(false);
+      return;
+    }
+
     const headers: Record<string, string> = {};
     if (saved?.token) {
       headers.Authorization = `Bearer ${saved.token}`;
@@ -374,45 +404,38 @@ export default function App() {
     const controller = new AbortController();
     const timeoutId = window.setTimeout(() => controller.abort(), 4500);
 
-    fetch('/api/auth/me', {
+    tryFetchJson<{
+      email?: string;
+      token?: string;
+      profile?: UserProfile;
+      alerts?: AlertPreferences;
+      security?: SecurityPreferences;
+    }>('/api/auth/me', {
       headers,
       cache: 'no-store',
       signal: controller.signal,
     })
-      .then((res) => (res.ok ? res.json() : null))
-      .then(
-        (
-          data: {
-            email?: string;
-            token?: string;
-            profile?: UserProfile;
-            alerts?: AlertPreferences;
-            security?: SecurityPreferences;
-          } | null
-        ) => {
-          if (!active) return;
-          if (data?.email && data?.token) {
-            const nextSession: AuthSession = {
-              email: data.email,
-              token: data.token,
-              profile: data.profile,
-              alerts: data.alerts,
-              security: data.security,
-            };
-            setSession(nextSession);
-            writeStoredUserSession(nextSession);
-            if (data.profile) setUserProfile(data.profile);
-            if (data.alerts) setAlertPreferences(data.alerts);
-            if (data.security) setSecurityPreferences(data.security);
-          } else if (saved) {
-            setSession(saved);
-          }
+      .then((result) => {
+        if (!active) return;
+        if (result.status === 'ok' && result.ok && result.data?.email && result.data?.token) {
+          const nextSession: AuthSession = {
+            email: result.data.email,
+            token: result.data.token,
+            profile: result.data.profile,
+            alerts: result.data.alerts,
+            security: result.data.security,
+          };
+          setSession(nextSession);
+          writeStoredUserSession(nextSession);
+          if (result.data.profile) setUserProfile(result.data.profile);
+          if (result.data.alerts) setAlertPreferences(result.data.alerts);
+          if (result.data.security) setSecurityPreferences(result.data.security);
+        } else {
+          applyLocalSavedSession();
         }
-      )
+      })
       .catch(() => {
-        if (active && saved) {
-          setSession(saved);
-        }
+        applyLocalSavedSession();
       })
       .finally(() => {
         window.clearTimeout(timeoutId);
@@ -431,13 +454,16 @@ export default function App() {
     const controller = new AbortController();
     const timeoutId = window.setTimeout(() => controller.abort(), 3500);
 
-    fetch('/api/geo', { signal: controller.signal })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((geo: { countryCode?: string | null } | null) => {
+    tryFetchJson<{ countryCode?: string | null }>('/api/geo', {
+      signal: controller.signal,
+    })
+      .then((result) => {
         if (!active || userOverrodeGeoRef.current) return;
-        const detected = geo?.countryCode;
-        if (detected && detected !== countryCode) {
-          setCountryCode(detected);
+        if (result.status === 'ok' && result.ok) {
+          const detected = result.data?.countryCode;
+          if (detected && detected !== countryCode) {
+            setCountryCode(detected);
+          }
         }
       })
       .catch(() => {
@@ -465,54 +491,93 @@ export default function App() {
       return;
     }
     let active = true;
-    fetch('/api/user/state', {
+
+    const applyLocalAccountState = () => {
+      if (!active || !session) return;
+      const localRecord = localGetAccountState(session);
+      if (!localRecord) return;
+      if (Array.isArray(localRecord.favorites)) {
+        setFavorites(localRecord.favorites);
+      }
+      if (Array.isArray(localRecord.orders)) {
+        setOrders(localRecord.orders);
+      }
+      if (Array.isArray(localRecord.cart)) {
+        setCart(localRecord.cart);
+      }
+      if (localRecord.profile) {
+        setUserProfile((prev) => ({
+          ...prev,
+          ...localRecord.profile,
+          defaultCurrency:
+            localRecord.profile?.defaultCurrency ||
+            prev.defaultCurrency ||
+            selectedCountry.currency,
+        }));
+      }
+      if (localRecord.alerts) {
+        setAlertPreferences(localRecord.alerts);
+      }
+      if (localRecord.security) {
+        setSecurityPreferences(localRecord.security);
+      }
+    };
+
+    if (isLocalFallbackToken(sessionToken)) {
+      applyLocalAccountState();
+      return () => {
+        active = false;
+      };
+    }
+
+    tryFetchJson<{
+      favorites?: ProductResult[];
+      orders?: OrderRecord[];
+      cart?: CartItem[];
+      profile?: UserProfile;
+      alerts?: AlertPreferences;
+      security?: SecurityPreferences;
+    }>('/api/user/state', {
       headers: {
         Authorization: `Bearer ${sessionToken}`,
       },
       cache: 'no-store',
     })
-      .then((res) => (res.ok ? res.json() : null))
-      .then(
-        (
-          data: {
-            favorites?: ProductResult[];
-            orders?: OrderRecord[];
-            cart?: CartItem[];
-            profile?: UserProfile;
-            alerts?: AlertPreferences;
-            security?: SecurityPreferences;
-          } | null
-        ) => {
-          if (!active || !data) return;
-          if (Array.isArray(data.favorites)) {
-            setFavorites(data.favorites);
-          }
-          if (Array.isArray(data.orders)) {
-            setOrders(data.orders);
-          }
-          if (Array.isArray(data.cart)) {
-            setCart(data.cart);
-          }
-          if (data.profile) {
-            setUserProfile((prev) => ({
-              ...prev,
-              ...data.profile,
-              defaultCurrency:
-                data.profile?.defaultCurrency ||
-                prev.defaultCurrency ||
-                selectedCountry.currency,
-            }));
-          }
-          if (data.alerts) {
-            setAlertPreferences(data.alerts);
-          }
-          if (data.security) {
-            setSecurityPreferences(data.security);
-          }
+      .then((result) => {
+        if (!active) return;
+        if (result.status !== 'ok' || !result.ok || !result.data) {
+          applyLocalAccountState();
+          return;
         }
-      )
+        const data = result.data;
+        if (Array.isArray(data.favorites)) {
+          setFavorites(data.favorites);
+        }
+        if (Array.isArray(data.orders)) {
+          setOrders(data.orders);
+        }
+        if (Array.isArray(data.cart)) {
+          setCart(data.cart);
+        }
+        if (data.profile) {
+          setUserProfile((prev) => ({
+            ...prev,
+            ...data.profile,
+            defaultCurrency:
+              data.profile?.defaultCurrency ||
+              prev.defaultCurrency ||
+              selectedCountry.currency,
+          }));
+        }
+        if (data.alerts) {
+          setAlertPreferences(data.alerts);
+        }
+        if (data.security) {
+          setSecurityPreferences(data.security);
+        }
+      })
       .catch(() => {
-        // Keep current client state if request fails transiently
+        applyLocalAccountState();
       });
     return () => {
       active = false;
@@ -617,8 +682,16 @@ export default function App() {
           return;
         }
 
-        const payload = await res.json();
-        if (!res.ok) {
+        const rawText = await res.text();
+        let payload: (SearchResponse & { error?: string }) | null = null;
+        if (rawText.trim() && !rawText.trim().startsWith('<')) {
+          try {
+            payload = JSON.parse(rawText) as SearchResponse & { error?: string };
+          } catch {
+            payload = null;
+          }
+        }
+        if (!res.ok || !payload) {
           throw new Error(payload?.error || errorTitleRef.current);
         }
 
@@ -1210,18 +1283,21 @@ export default function App() {
 
       favoritesRef.current = nextFavorites;
       setFavorites(nextFavorites);
+      localSyncAccountData(session, { favorites: nextFavorites });
 
-      try {
-        await fetch('/api/user/favorites', {
-          method: 'PUT',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${session.token}`,
-          },
-          body: JSON.stringify({ favorites: nextFavorites }),
-        });
-      } catch {
-        // Optimistic update preserved locally
+      if (!isLocalFallbackToken(session.token)) {
+        try {
+          await fetch('/api/user/favorites', {
+            method: 'PUT',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${session.token}`,
+            },
+            body: JSON.stringify({ favorites: nextFavorites }),
+          });
+        } catch {
+          // Optimistic update preserved locally
+        }
       }
     },
     [session]
@@ -1233,6 +1309,8 @@ export default function App() {
   const syncCartToServer = useCallback(
     async (nextCart: CartItem[]) => {
       if (!session) return;
+      localSyncAccountData(session, { cart: nextCart });
+      if (isLocalFallbackToken(session.token)) return;
       try {
         await fetch('/api/user/cart', {
           method: 'PUT',
@@ -1341,36 +1419,45 @@ export default function App() {
 
   const handleSaveProfile = async (nextProfile: UserProfile) => {
     if (!session) return;
-    const res = await fetch('/api/user/profile', {
-      method: 'PUT',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${session.token}`,
-      },
-      body: JSON.stringify(nextProfile),
-    });
-    const payload = (await res.json()) as {
-      error?: string;
-      profile?: UserProfile;
-    };
-    if (!res.ok || !payload.profile) {
-      throw new Error(payload?.error || 'Could not update profile.');
+    let savedProfile: UserProfile;
+    if (isLocalFallbackToken(session.token)) {
+      savedProfile = localUpdateProfile(session, nextProfile);
+    } else {
+      const result = await tryFetchJson<{
+        error?: string;
+        profile?: UserProfile;
+      }>('/api/user/profile', {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${session.token}`,
+        },
+        body: JSON.stringify(nextProfile),
+      });
+      if (result.status === 'unavailable') {
+        savedProfile = localUpdateProfile(session, nextProfile);
+      } else {
+        if (!result.ok || !result.data.profile) {
+          throw new Error(result.data?.error || 'Could not update profile.');
+        }
+        savedProfile = result.data.profile;
+      }
     }
-    setUserProfile(payload.profile);
-    if (payload.profile.defaultCurrency) {
+    setUserProfile(savedProfile);
+    if (savedProfile.defaultCurrency) {
       try {
         window.localStorage.setItem('pricehub_custom_currency_v1', '1');
       } catch {
         // Ignore storage errors
       }
     }
-    if (payload.profile.defaultCurrency !== userProfile.defaultCurrency) {
+    if (savedProfile.defaultCurrency !== userProfile.defaultCurrency) {
       clearFeedCache();
     }
     const updatedSession: AuthSession = {
       ...session,
-      email: payload.profile.email || session.email,
-      profile: payload.profile,
+      email: savedProfile.email || session.email,
+      profile: savedProfile,
     };
     setSession(updatedSession);
     writeStoredUserSession(updatedSession);
@@ -1379,6 +1466,8 @@ export default function App() {
   const handleUpdateAlerts = async (nextAlerts: AlertPreferences) => {
     setAlertPreferences(nextAlerts);
     if (!session) return;
+    localSyncAccountData(session, { alerts: nextAlerts });
+    if (isLocalFallbackToken(session.token)) return;
     try {
       await fetch('/api/user/alerts', {
         method: 'PUT',
@@ -1394,8 +1483,11 @@ export default function App() {
   };
 
   const handleToggleTwoFactor = async (enabled: boolean) => {
-    setSecurityPreferences({ twoFactorEnabled: enabled });
+    const nextSec = { twoFactorEnabled: enabled };
+    setSecurityPreferences(nextSec);
     if (!session) return;
+    localSyncAccountData(session, { security: nextSec });
+    if (isLocalFallbackToken(session.token)) return;
     try {
       await fetch('/api/user/security', {
         method: 'PUT',
@@ -1428,7 +1520,19 @@ export default function App() {
       : '';
     const newPasswordHash = await sha256HashPassword(identifier, newPassword);
 
-    const res = await fetch('/api/auth/password', {
+    if (isLocalFallbackToken(session.token)) {
+      const localRes = await localChangePassword({
+        session,
+        currentPasswordHash,
+        newPasswordHash,
+      });
+      if (!localRes.ok) {
+        throw new Error(localRes.error || 'Could not update password.');
+      }
+      return;
+    }
+
+    const result = await tryFetchJson<{ error?: string }>('/api/auth/password', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -1439,9 +1543,19 @@ export default function App() {
         newPasswordHash,
       }),
     });
-    const payload = (await res.json()) as { error?: string };
-    if (!res.ok) {
-      throw new Error(payload?.error || 'Could not update password.');
+    if (result.status === 'unavailable') {
+      const localRes = await localChangePassword({
+        session,
+        currentPasswordHash,
+        newPasswordHash,
+      });
+      if (!localRes.ok) {
+        throw new Error(localRes.error || 'Could not update password.');
+      }
+      return;
+    }
+    if (!result.ok) {
+      throw new Error(result.data?.error || 'Could not update password.');
     }
   };
 
@@ -1952,9 +2066,13 @@ export default function App() {
             authToken={session.token}
             onClose={() => setCheckoutState(null)}
             onOrderConfirmed={(newOrder, updatedOrders) => {
-              setOrders(
-                updatedOrders.length > 0 ? updatedOrders : [newOrder, ...orders]
-              );
+              const nextOrders =
+                updatedOrders.length > 1 ||
+                (updatedOrders.length === 1 && orders.length === 0)
+                  ? updatedOrders
+                  : [newOrder, ...orders];
+              setOrders(nextOrders);
+              localSyncAccountData(session, { orders: nextOrders });
             }}
             onClearCart={handleClearCart}
             onViewOrders={() => setActiveTab('orders')}

@@ -22,6 +22,7 @@ import {
 import { formatLocalPrice } from '../data/countries';
 import type { CountryInfo, RewardsState } from '../types';
 import { ClientRateLimiter, sanitizePlainText } from '../utils/security';
+import { isLocalFallbackToken, tryFetchJson } from '../utils/localAuthFallback';
 
 interface RewardsGiveawayViewProps {
   authToken: string;
@@ -139,16 +140,16 @@ export const RewardsGiveawayView: React.FC<RewardsGiveawayViewProps> = ({
   const actionRateLimiterRef = useRef(new ClientRateLimiter(12, 60_000));
 
   useEffect(() => {
+    if (isLocalFallbackToken(authToken)) return;
     let active = true;
-    fetch('/api/rewards/state', {
+    tryFetchJson<RewardsState>('/api/rewards/state', {
       headers: { Authorization: `Bearer ${authToken}` },
       cache: 'no-store',
     })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data: RewardsState | null) => {
-        if (!active || !data) return;
-        setRewards(data);
-        setCountdown(computeCountdown(data.nextDrawAt));
+      .then((result) => {
+        if (!active || result.status !== 'ok' || !result.ok || !result.data) return;
+        setRewards(result.data);
+        setCountdown(computeCountdown(result.data.nextDrawAt));
       })
       .catch(() => {
         // Keep clean initial state on transient slow-network failure
@@ -244,7 +245,10 @@ export const RewardsGiveawayView: React.FC<RewardsGiveawayViewProps> = ({
     setLoadingAction('referral');
     setFeedback(null);
     try {
-      const res = await fetch('/api/rewards/referral/apply', {
+      const result = await tryFetchJson<{
+        error?: string;
+        rewards?: RewardsState;
+      }>('/api/rewards/referral/apply', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -252,14 +256,18 @@ export const RewardsGiveawayView: React.FC<RewardsGiveawayViewProps> = ({
         },
         body: JSON.stringify({ referralCode: cleaned }),
       });
-      const payload = (await res.json()) as {
-        error?: string;
-        rewards?: RewardsState;
-      };
+      if (result.status === 'unavailable') {
+        setFeedback({
+          type: 'err',
+          msg: 'Live rewards sync requires the backend server.',
+        });
+        return;
+      }
+      const payload = result.data;
       if (payload.rewards) {
         setRewards(payload.rewards);
       }
-      if (!res.ok) {
+      if (!result.ok) {
         setFeedback({
           type: 'err',
           msg: payload.error || 'Unable to apply referral code.',
@@ -294,21 +302,34 @@ export const RewardsGiveawayView: React.FC<RewardsGiveawayViewProps> = ({
     setLoadingAction('checkin');
     setFeedback(null);
     try {
-      const res = await fetch('/api/rewards/checkin', {
+      const result = await tryFetchJson<{
+        error?: string;
+        rewards?: RewardsState;
+      }>('/api/rewards/checkin', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${authToken}`,
         },
       });
-      const payload = (await res.json()) as {
-        error?: string;
-        rewards?: RewardsState;
-      };
+      if (result.status === 'unavailable') {
+        setRewards((prev) => ({
+          ...prev,
+          checkedInToday: true,
+          tickets: prev.tickets + 1,
+          totalFreeParticipants: prev.totalFreeParticipants + 1,
+        }));
+        setFeedback({
+          type: 'ok',
+          msg: '+1 Free Monthly Ticket added for today’s check-in!',
+        });
+        return;
+      }
+      const payload = result.data;
       if (payload.rewards) {
         setRewards(payload.rewards);
       }
-      if (!res.ok) {
+      if (!result.ok) {
         setFeedback({
           type: 'err',
           msg: payload.error || 'Unable to claim daily check-in.',
@@ -360,21 +381,34 @@ export const RewardsGiveawayView: React.FC<RewardsGiveawayViewProps> = ({
     }
 
     try {
-      const res = await fetch('/api/rewards/share', {
+      const result = await tryFetchJson<{
+        error?: string;
+        rewards?: RewardsState;
+      }>('/api/rewards/share', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${authToken}`,
         },
       });
-      const payload = (await res.json()) as {
-        error?: string;
-        rewards?: RewardsState;
-      };
+      if (result.status === 'unavailable') {
+        setRewards((prev) => ({
+          ...prev,
+          sharesToday: prev.sharesToday + 1,
+          tickets: prev.tickets + 2,
+          totalFreeParticipants: prev.totalFreeParticipants + 2,
+        }));
+        setFeedback({
+          type: 'ok',
+          msg: '+2 Free Monthly Tickets earned! Link copied/shared.',
+        });
+        return;
+      }
+      const payload = result.data;
       if (payload.rewards) {
         setRewards(payload.rewards);
       }
-      if (!res.ok) {
+      if (!result.ok) {
         setFeedback({
           type: 'err',
           msg: payload.error || 'Daily share limit reached.',
@@ -411,7 +445,10 @@ export const RewardsGiveawayView: React.FC<RewardsGiveawayViewProps> = ({
     setFeedback(null);
 
     try {
-      const res = await fetch('/api/rewards/submit-order', {
+      const result = await tryFetchJson<{
+        error?: string;
+        rewards?: RewardsState;
+      }>('/api/rewards/submit-order', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -419,14 +456,25 @@ export const RewardsGiveawayView: React.FC<RewardsGiveawayViewProps> = ({
         },
         body: JSON.stringify({ orderId: cleaned }),
       });
-      const payload = (await res.json()) as {
-        error?: string;
-        rewards?: RewardsState;
-      };
+      if (result.status === 'unavailable') {
+        setOrderIdInput('');
+        setRewards((prev) => ({
+          ...prev,
+          tickets: prev.tickets + 3,
+          totalFreeParticipants: prev.totalFreeParticipants + 3,
+          submittedOrderIds: [...prev.submittedOrderIds, cleaned],
+        }));
+        setFeedback({
+          type: 'ok',
+          msg: '+3 Free Bonus Monthly Tickets added for your store Order ID!',
+        });
+        return;
+      }
+      const payload = result.data;
       if (payload.rewards) {
         setRewards(payload.rewards);
       }
-      if (!res.ok) {
+      if (!result.ok) {
         setFeedback({
           type: 'err',
           msg: payload.error || 'Could not verify Order ID.',

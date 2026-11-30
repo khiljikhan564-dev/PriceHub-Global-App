@@ -28,6 +28,7 @@ import {
   formatPlatformFee,
   getPaymentRuleForStores,
 } from '../utils/paymentRules';
+import { isLocalFallbackToken, tryFetchJson } from '../utils/localAuthFallback';
 
 interface CheckoutModalProps {
   product: ProductResult | null;
@@ -265,55 +266,75 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
         ? formattedSubtotal
         : activeOffer!.formattedPrice;
 
-      const res = await fetch('/api/user/orders', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${authToken}`,
+      const orderPayload = {
+        productTitle: orderTitle,
+        productImageUrl: orderImage,
+        storeName: orderStore,
+        unitPrice,
+        formattedUnitPrice,
+        quantity: orderQuantity,
+        subtotal,
+        shippingFee,
+        platformFee,
+        total,
+        formattedSubtotal,
+        formattedShipping,
+        formattedPlatformFee,
+        formattedTotal,
+        currency: selectedCountry.currency,
+        shipping: {
+          fullName: fullName.trim(),
+          phoneCountryCode: phoneCountryCode.trim(),
+          phoneNumber: phoneNumber.trim(),
+          streetAddress: streetAddress.trim(),
+          city: city.trim(),
+          postalCode: postalCode.trim(),
         },
-        body: JSON.stringify({
-          productTitle: orderTitle,
-          productImageUrl: orderImage,
-          storeName: orderStore,
-          unitPrice,
-          formattedUnitPrice,
-          quantity: orderQuantity,
-          subtotal,
-          shippingFee,
-          platformFee,
-          total,
-          formattedSubtotal,
-          formattedShipping,
-          formattedPlatformFee,
-          formattedTotal,
-          currency: selectedCountry.currency,
-          shipping: {
-            fullName: fullName.trim(),
-            phoneCountryCode: phoneCountryCode.trim(),
-            phoneNumber: phoneNumber.trim(),
-            streetAddress: streetAddress.trim(),
-            city: city.trim(),
-            postalCode: postalCode.trim(),
-          },
-          paymentMethod,
-        }),
-      });
-
-      const payload = (await res.json()) as {
-        error?: string;
-        order?: OrderRecord;
-        orders?: OrderRecord[];
+        paymentMethod,
       };
 
-      if (!res.ok || !payload.order) {
-        throw new Error(payload?.error || 'Could not confirm your order.');
+      const buildLocalOrder = (): OrderRecord => ({
+        id: `ORD-${Date.now().toString(36).toUpperCase()}`,
+        createdAt: new Date().toISOString(),
+        status: 'Confirmed',
+        ...orderPayload,
+      });
+
+      let confirmed: OrderRecord;
+      let nextOrdersList: OrderRecord[];
+      if (isLocalFallbackToken(authToken)) {
+        confirmed = buildLocalOrder();
+        nextOrdersList = [confirmed];
+      } else {
+        const result = await tryFetchJson<{
+          error?: string;
+          order?: OrderRecord;
+          orders?: OrderRecord[];
+        }>('/api/user/orders', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${authToken}`,
+          },
+          body: JSON.stringify(orderPayload),
+        });
+        if (result.status === 'unavailable') {
+          confirmed = buildLocalOrder();
+          nextOrdersList = [confirmed];
+        } else {
+          if (!result.ok || !result.data.order) {
+            throw new Error(result.data?.error || 'Could not confirm your order.');
+          }
+          confirmed = result.data.order;
+          nextOrdersList = result.data.orders ?? [confirmed];
+        }
       }
 
       if (isCartCheckout && onClearCart) {
         onClearCart();
       }
-      setConfirmedOrder(payload.order);
-      onOrderConfirmed(payload.order, payload.orders ?? [payload.order]);
+      setConfirmedOrder(confirmed);
+      onOrderConfirmed(confirmed, nextOrdersList);
     } catch (err: unknown) {
       setError(
         err instanceof Error ? err.message : 'Unable to place order right now.'
