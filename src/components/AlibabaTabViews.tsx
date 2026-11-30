@@ -3,6 +3,7 @@ import {
   Bell,
   Check,
   CheckCircle2,
+  ExternalLink,
   Eye,
   EyeOff,
   Globe,
@@ -45,6 +46,7 @@ import {
   getPaymentRuleForStores,
 } from '../utils/paymentRules';
 import { validatePasswordStrength } from '../utils/security';
+import { resolveDirectStoreBrowserUrl } from '../utils/storeComparisons';
 import { PWAInstallButton } from './PWAInstallButton';
 
 interface SavedViewProps {
@@ -70,7 +72,7 @@ export const SavedView: React.FC<SavedViewProps> = ({
     <section className="space-y-4">
       <div className="flex items-center justify-between gap-3">
         <h1 className="font-display text-lg sm:text-xl font-bold text-zinc-900 dark:text-zinc-50 flex items-center gap-2">
-          <Star className="w-5 h-5 fill-amber-400 text-amber-500" />
+          <Star className="w-5 h-5 fill-[#FF9900] text-[#FF9900]" />
           <span>
             {t.savedItemsLabel} ({savedItems.length})
           </span>
@@ -89,7 +91,7 @@ export const SavedView: React.FC<SavedViewProps> = ({
           <button
             type="button"
             onClick={onBrowseHome}
-            className="mt-5 px-5 py-2.5 rounded-xl bg-[#DC4B57] hover:bg-[#C93B47] text-white text-sm font-semibold cursor-pointer"
+            className="btn-amazon-orange mt-5 px-5 py-2.5 rounded-xl text-sm font-bold cursor-pointer transition-all"
           >
             Browse Products
           </button>
@@ -122,7 +124,7 @@ export const SavedView: React.FC<SavedViewProps> = ({
                     onRemoveItem(product);
                   }}
                   aria-label={t.removeLabel}
-                  className="absolute top-2.5 end-2.5 p-1.5 rounded-full bg-white border border-zinc-200 text-zinc-400 hover:text-rose-600 cursor-pointer"
+                  className="absolute top-2.5 end-2.5 p-1.5 rounded-full bg-white border border-zinc-200 text-zinc-400 hover:text-zinc-900 cursor-pointer"
                 >
                   <Trash2 className="w-4 h-4" />
                 </button>
@@ -133,7 +135,7 @@ export const SavedView: React.FC<SavedViewProps> = ({
                   <h3 className="text-xs sm:text-sm font-semibold text-zinc-900 dark:text-zinc-100 line-clamp-2">
                     {product.title}
                   </h3>
-                  <p className="font-mono text-base font-bold text-red-600 dark:text-red-400">
+                  <p className="font-mono text-base font-bold text-zinc-950 dark:text-white">
                     {product.formattedBestPrice}
                   </p>
                   <p className="text-[11px] text-zinc-500 dark:text-zinc-400 truncate">
@@ -141,26 +143,42 @@ export const SavedView: React.FC<SavedViewProps> = ({
                   </p>
                 </div>
 
-                <div className="grid grid-cols-2 gap-2">
+                <div className="flex items-center gap-1.5">
                   <button
                     type="button"
                     onClick={(e) => {
                       e.stopPropagation();
                       onAddToCart(product);
                     }}
-                    className="py-2 px-2.5 rounded-lg border border-[#DC4B57] text-[#C93B47] dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/35 text-xs font-semibold cursor-pointer"
+                    className="btn-amazon-yellow py-2 px-2.5 rounded-lg text-xs font-bold cursor-pointer transition-colors shrink-0"
                   >
                     {t.addToCart}
                   </button>
+                  <a
+                    href={resolveDirectStoreBrowserUrl(
+                      product.offers[0]?.url,
+                      product.title,
+                      product.bestStore
+                    )}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={(e) => e.stopPropagation()}
+                    className="btn-amazon-orange flex-1 py-2 px-2.5 rounded-lg text-xs font-bold cursor-pointer transition-all inline-flex items-center justify-center gap-1"
+                  >
+                    <span>{t.orderNow}</span>
+                    <ExternalLink className="w-3 h-3 shrink-0" />
+                  </a>
                   <button
                     type="button"
                     onClick={(e) => {
                       e.stopPropagation();
                       onOrderItem(product);
                     }}
-                    className="py-2 px-2.5 rounded-lg bg-[#DC4B57] hover:bg-[#C93B47] text-white text-xs font-semibold cursor-pointer"
+                    aria-label={`Express checkout for ${product.title}`}
+                    title="Express In-App Checkout"
+                    className="p-2 rounded-lg border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-700 dark:text-zinc-200 cursor-pointer shrink-0"
                   >
-                    {t.orderNow}
+                    <ShoppingCart className="w-3.5 h-3.5" />
                   </button>
                 </div>
               </div>
@@ -238,7 +256,7 @@ export const CartView: React.FC<CartViewProps> = ({
   return (
     <section className="space-y-4">
       <h1 className="font-display text-lg sm:text-xl font-bold text-zinc-900 dark:text-zinc-50 flex items-center gap-2">
-        <ShoppingCart className="w-5 h-5 text-red-600 dark:text-red-400" />
+        <ShoppingCart className="w-5 h-5 text-zinc-900 dark:text-zinc-100" />
         <span>
           {t.cartLabel} ({cartItems.reduce((s, i) => s + i.quantity, 0)})
         </span>
@@ -256,7 +274,7 @@ export const CartView: React.FC<CartViewProps> = ({
           <button
             type="button"
             onClick={onBrowseHome}
-            className="mt-5 px-5 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-sm font-semibold cursor-pointer"
+            className="btn-amazon-orange mt-5 px-5 py-2.5 rounded-xl text-sm font-bold cursor-pointer transition-all"
           >
             Explore Deals
           </button>
@@ -301,7 +319,7 @@ export const CartView: React.FC<CartViewProps> = ({
                         type="button"
                         onClick={() => onRemoveItem(item.id)}
                         aria-label={t.removeLabel}
-                        className="p-1.5 rounded-lg text-zinc-400 hover:text-rose-600 hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer shrink-0"
+                        className="p-1.5 rounded-lg text-zinc-400 hover:text-zinc-900 hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer shrink-0"
                       >
                         <Trash2 className="w-4 h-4" />
                       </button>
@@ -317,7 +335,7 @@ export const CartView: React.FC<CartViewProps> = ({
                         onChange={(e) =>
                           onSelectStore(item.id, Number(e.target.value))
                         }
-                        className="h-8 px-2.5 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-stone-50 dark:bg-zinc-950 text-xs font-medium text-zinc-800 dark:text-zinc-200 focus:outline-none focus:border-red-600"
+                        className="h-8 px-2.5 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-stone-50 dark:bg-zinc-950 text-xs font-medium text-zinc-800 dark:text-zinc-200 focus:outline-none focus:border-yellow-400"
                       >
                         {item.product.offers.map((opt, idx) => (
                           <option key={`${opt.storeName}-${idx}`} value={idx}>
@@ -351,7 +369,7 @@ export const CartView: React.FC<CartViewProps> = ({
                       </div>
 
                       <div className="text-end">
-                        <p className="font-mono text-base font-bold text-red-600 dark:text-red-400 tabular-nums">
+                        <p className="font-mono text-base font-bold text-zinc-950 dark:text-white tabular-nums">
                           {lineTotal}
                         </p>
                       </div>
@@ -368,14 +386,8 @@ export const CartView: React.FC<CartViewProps> = ({
             </h2>
 
             {/* Store-Specific Payment Rule Hint */}
-            <div
-              className={`rounded-xl border px-3 py-2.5 flex items-start gap-2 text-xs ${
-                cartPaymentRule.category === 'international_prepaid'
-                  ? 'border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/30 text-amber-900 dark:text-amber-200'
-                  : 'border-emerald-200 dark:border-emerald-900/50 bg-emerald-50 dark:bg-emerald-950/30 text-emerald-900 dark:text-emerald-200'
-              }`}
-            >
-              <Info className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+            <div className="rounded-xl border border-[#FF9900]/40 bg-[#FFF8EB] dark:bg-amber-950/20 text-[#0F1111] dark:text-zinc-200 px-3 py-2.5 flex items-start gap-2 text-xs">
+              <Info className="w-3.5 h-3.5 shrink-0 mt-0.5 text-[#FF9900]" />
               <div>
                 <p className="font-bold">{cartPaymentRule.badgeLabel}</p>
                 <p className="mt-0.5 text-[11px] opacity-90">
@@ -413,7 +425,7 @@ export const CartView: React.FC<CartViewProps> = ({
                 <span className="font-bold text-zinc-900 dark:text-zinc-50">
                   Total
                 </span>
-                <span className="font-mono font-extrabold text-red-600 dark:text-red-400">
+                <span className="font-mono font-extrabold text-zinc-950 dark:text-white">
                   {formattedTotal}
                 </span>
               </div>
@@ -422,7 +434,7 @@ export const CartView: React.FC<CartViewProps> = ({
             <button
               type="button"
               onClick={onCheckoutCart}
-              className="w-full py-3 px-4 rounded-xl bg-[#DC4B57] hover:bg-[#C93B47] text-white text-sm font-semibold transition-colors cursor-pointer"
+              className="btn-amazon-orange w-full py-3 px-4 rounded-xl text-sm font-bold transition-all cursor-pointer"
             >
               Proceed to Checkout
             </button>
@@ -455,7 +467,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
   return (
     <section className="space-y-4">
       <h1 className="font-display text-lg sm:text-xl font-bold text-zinc-900 dark:text-zinc-50 flex items-center gap-2">
-        <Package className="w-5 h-5 text-red-600 dark:text-red-400" />
+        <Package className="w-5 h-5 text-zinc-900 dark:text-zinc-100" />
         <span>
           {t.myOrdersLabel} ({orders.length})
         </span>
@@ -473,7 +485,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
           <button
             type="button"
             onClick={onBrowseHome}
-            className="mt-5 px-5 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-sm font-semibold cursor-pointer"
+            className="btn-amazon-orange mt-5 px-5 py-2.5 rounded-xl text-sm font-bold cursor-pointer transition-all"
           >
             Start Shopping
           </button>
@@ -487,30 +499,30 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
             >
               <div className="flex items-center justify-between gap-2 border-b border-zinc-100 dark:border-zinc-800 pb-2.5">
                 <div>
-                  <span className="font-mono text-sm font-bold text-red-600 dark:text-red-400">
+                  <span className="font-mono text-sm font-bold text-zinc-950 dark:text-white">
                     {order.id}
                   </span>
                   <span className="ms-2 text-xs text-zinc-500 dark:text-zinc-400">
                     {new Date(order.createdAt).toLocaleDateString()}
                   </span>
                 </div>
-                <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 dark:text-emerald-400">
-                  <CheckCircle2 className="w-4 h-4" />
+                <span className="badge-amazon-amber inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-bold">
+                  <CheckCircle2 className="w-3.5 h-3.5" />
                   {order.status}
                 </span>
               </div>
 
               {/* Live Order Tracking Progress */}
               <div className="grid grid-cols-3 gap-2 text-[11px] font-medium">
-                <div className="flex items-center gap-1 text-emerald-700 dark:text-emerald-400">
+                <div className="flex items-center gap-1 text-zinc-800 dark:text-zinc-200">
                   <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
                   <span>Confirmed</span>
                 </div>
-                <div className="flex items-center gap-1 text-emerald-700 dark:text-emerald-400">
+                <div className="flex items-center gap-1 text-zinc-800 dark:text-zinc-200">
                   <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
                   <span>Store Verified</span>
                 </div>
-                <div className="flex items-center gap-1 text-amber-600 dark:text-amber-400">
+                <div className="flex items-center gap-1 text-zinc-600 dark:text-zinc-400">
                   <Truck className="w-3.5 h-3.5 shrink-0" />
                   <span>Preparing Dispatch</span>
                 </div>
@@ -612,13 +624,15 @@ const SettingsToggleSwitch: React.FC<ToggleSwitchProps> = ({
       role="switch"
       aria-checked={checked}
       onClick={() => onToggle(!checked)}
-      className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500 ${
-        checked ? 'bg-red-600' : 'bg-zinc-300 dark:bg-zinc-700'
+      className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF9900] ${
+        checked ? 'btn-amazon-orange' : 'bg-zinc-300 dark:bg-zinc-700'
       }`}
     >
       <span
-        className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform ${
-          checked ? 'translate-x-6 rtl:-translate-x-6' : 'translate-x-1 rtl:-translate-x-1'
+        className={`inline-block h-4 w-4 transform rounded-full shadow transition-transform ${
+          checked
+            ? 'translate-x-6 rtl:-translate-x-6 bg-[#0F1111]'
+            : 'translate-x-1 rtl:-translate-x-1 bg-white'
         }`}
       />
     </button>
@@ -649,6 +663,10 @@ interface SettingsViewProps {
   onGoToSaved: () => void;
   onGoToOrders: () => void;
   onLogout: () => void;
+  onOpenAppReview?: () => void;
+  onAppInstalled?: () => void;
+  appRatingAvg?: number;
+  appRatingCount?: number;
   t: TranslationStrings;
 }
 
@@ -673,6 +691,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onGoToSaved,
   onGoToOrders,
   onLogout,
+  onOpenAppReview,
+  onAppInstalled,
+  appRatingAvg = 4.9,
+  appRatingCount = 2,
   t,
 }) => {
   const allowedLangCodes = getTwoLanguagesForCountry(countryCode);
@@ -797,7 +819,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         <h1 className="font-display text-lg sm:text-xl font-bold text-zinc-900 dark:text-zinc-50">
           {t.settingsLabel}
         </h1>
-        <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 dark:text-emerald-400">
+        <span className="badge-amazon-amber inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-xs font-bold">
           <ShieldCheck className="w-4 h-4" />
           {t.activeStatus}
         </span>
@@ -806,7 +828,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       {/* Quick Account Summary Header Card */}
       <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-5 space-y-4">
         <div className="flex items-center gap-3.5 min-w-0">
-          <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-red-500 to-red-700 text-white flex items-center justify-center font-display font-bold text-base shrink-0 uppercase shadow-xs">
+          <div className="bg-[#131921] text-[#FFD814] border border-[#FF9900]/40 w-12 h-12 rounded-xl flex items-center justify-center font-display font-bold text-base shrink-0 uppercase">
             {displayHandle.slice(0, 2)}
           </div>
           <div className="min-w-0 flex-1">
@@ -853,7 +875,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-5 space-y-4"
       >
         <div className="flex items-center gap-2 text-sm font-bold text-zinc-900 dark:text-zinc-50 border-b border-zinc-100 dark:border-zinc-800 pb-3">
-          <User className="w-4 h-4 text-red-600 dark:text-red-400" />
+          <User className="w-4 h-4 text-zinc-800 dark:text-zinc-200" />
           <span>1. Account &amp; Profile Settings</span>
         </div>
 
@@ -867,7 +889,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               value={fullName}
               onChange={(e) => setFullName(e.target.value)}
               placeholder="Enter your full name"
-              className="w-full h-10 px-3 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-stone-50 dark:bg-zinc-950 text-sm focus:outline-none focus:border-red-600"
+              className="w-full h-10 px-3 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-stone-50 dark:bg-zinc-950 text-sm focus:outline-none focus:border-yellow-400"
             />
           </div>
 
@@ -880,7 +902,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               value={profileEmail}
               onChange={(e) => setProfileEmail(e.target.value)}
               placeholder="name@example.com"
-              className="w-full h-10 px-3 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-stone-50 dark:bg-zinc-950 text-sm focus:outline-none focus:border-red-600"
+              className="w-full h-10 px-3 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-stone-50 dark:bg-zinc-950 text-sm focus:outline-none focus:border-yellow-400"
             />
           </div>
 
@@ -893,7 +915,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 value={phoneCountryCode}
                 onChange={(e) => setPhoneCountryCode(e.target.value)}
                 aria-label="Country dial code"
-                className="w-28 h-10 px-2 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-stone-50 dark:bg-zinc-950 font-mono text-xs focus:outline-none focus:border-red-600"
+                className="w-28 h-10 px-2 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-stone-50 dark:bg-zinc-950 font-mono text-xs focus:outline-none focus:border-yellow-400"
               >
                 {DIAL_COUNTRY_OPTIONS.map((c) => (
                   <option key={c.code} value={c.dialCode}>
@@ -906,7 +928,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 value={phoneNumber}
                 onChange={(e) => setPhoneNumber(e.target.value)}
                 placeholder="300 1234567"
-                className="flex-1 min-w-0 h-10 px-3 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-stone-50 dark:bg-zinc-950 text-sm focus:outline-none focus:border-red-600"
+                className="flex-1 min-w-0 h-10 px-3 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-stone-50 dark:bg-zinc-950 text-sm focus:outline-none focus:border-yellow-400"
               />
             </div>
           </div>
@@ -918,7 +940,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             <select
               value={defaultCurrency}
               onChange={(e) => setDefaultCurrency(e.target.value)}
-              className="w-full h-10 px-3 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-stone-50 dark:bg-zinc-950 text-sm font-medium focus:outline-none focus:border-red-600"
+              className="w-full h-10 px-3 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-stone-50 dark:bg-zinc-950 text-sm font-medium focus:outline-none focus:border-yellow-400"
             >
               {SUPPORTED_DEFAULT_CURRENCIES.map((cur) => (
                 <option key={cur.code} value={cur.code}>
@@ -937,13 +959,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               value={deliveryAddress}
               onChange={(e) => setDeliveryAddress(e.target.value)}
               placeholder="House / Street / City / Region"
-              className="w-full h-10 px-3 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-stone-50 dark:bg-zinc-950 text-sm focus:outline-none focus:border-red-600"
+              className="w-full h-10 px-3 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-stone-50 dark:bg-zinc-950 text-sm focus:outline-none focus:border-yellow-400"
             />
           </div>
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-          <div className="text-xs font-medium text-emerald-700 dark:text-emerald-400">
+          <div className="text-xs font-medium text-zinc-800 dark:text-zinc-200">
             {profileFeedback && (
               <span className="inline-flex items-center gap-1">
                 <Check className="w-3.5 h-3.5" />
@@ -954,7 +976,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           <button
             type="submit"
             disabled={savingProfile}
-            className="px-4 py-2 rounded-xl bg-[#DC4B57] hover:bg-[#C93B47] text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 transition-colors disabled:opacity-50 cursor-pointer"
+            className="btn-amazon-orange px-4 py-2 rounded-xl text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 transition-all disabled:opacity-50 cursor-pointer"
           >
             <Save className="w-3.5 h-3.5" />
             <span>{savingProfile ? 'Saving...' : 'Save Profile'}</span>
@@ -965,7 +987,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       {/* CATEGORY 2: Alerts & Notification Settings */}
       <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-5 space-y-2">
         <div className="flex items-center gap-2 text-sm font-bold text-zinc-900 dark:text-zinc-50 border-b border-zinc-100 dark:border-zinc-800 pb-3">
-          <Bell className="w-4 h-4 text-red-600 dark:text-red-400" />
+          <Bell className="w-4 h-4 text-zinc-800 dark:text-zinc-200" />
           <span>2. Alerts &amp; Notification Settings</span>
         </div>
 
@@ -1009,7 +1031,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       {/* CATEGORY 3: Security & Privacy Settings */}
       <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-5 space-y-4">
         <div className="flex items-center gap-2 text-sm font-bold text-zinc-900 dark:text-zinc-50 border-b border-zinc-100 dark:border-zinc-800 pb-3">
-          <Shield className="w-4 h-4 text-red-600 dark:text-red-400" />
+          <Shield className="w-4 h-4 text-zinc-800 dark:text-zinc-200" />
           <span>3. Security &amp; Privacy Settings</span>
         </div>
 
@@ -1025,7 +1047,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-stone-50 dark:bg-zinc-950 p-3.5 space-y-3">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <KeyRound className="w-4 h-4 text-red-600 dark:text-red-400" />
+              <KeyRound className="w-4 h-4 text-zinc-800 dark:text-zinc-200" />
               <span className="text-xs sm:text-sm font-semibold text-zinc-900 dark:text-zinc-100">
                 Change Password
               </span>
@@ -1063,7 +1085,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   value={currentPassword}
                   onChange={(e) => setCurrentPassword(e.target.value)}
                   placeholder="Current password (leave blank if phone-only)"
-                  className="w-full h-9 ps-8 pe-9 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-xs focus:outline-none focus:border-red-600"
+                  className="w-full h-9 ps-8 pe-9 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-xs focus:outline-none focus:border-yellow-400"
                 />
                 <button
                   type="button"
@@ -1084,7 +1106,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 value={newPassword}
                 onChange={(e) => setNewPassword(e.target.value)}
                 placeholder="New strong password (8+ chars, upper, lower, digit, symbol)"
-                className="w-full h-9 px-3 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-xs focus:outline-none focus:border-red-600"
+                className="w-full h-9 px-3 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-xs focus:outline-none focus:border-yellow-400"
               />
               <input
                 type={showPasswords ? 'text' : 'password'}
@@ -1092,12 +1114,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
                 placeholder="Confirm new password"
-                className="w-full h-9 px-3 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-xs focus:outline-none focus:border-red-600"
+                className="w-full h-9 px-3 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-xs focus:outline-none focus:border-yellow-400"
               />
               <button
                 type="submit"
                 disabled={savingPassword}
-                className="w-full py-2 rounded-lg bg-[#DC4B57] hover:bg-[#C93B47] text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+                className="btn-amazon-orange w-full py-2 rounded-lg text-xs font-bold cursor-pointer disabled:opacity-50 transition-all"
               >
                 {savingPassword ? 'Updating...' : 'Save New Password'}
               </button>
@@ -1133,7 +1155,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         </div>
 
         {privacyNotice && (
-          <p className="text-xs font-medium text-emerald-700 dark:text-emerald-400 flex items-center gap-1">
+          <p className="text-xs font-medium text-zinc-800 dark:text-zinc-200 flex items-center gap-1">
             <Check className="w-3.5 h-3.5" />
             {privacyNotice}
           </p>
@@ -1142,7 +1164,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         {/* Language Switcher (2 Languages per Country) */}
         <div className="pt-2 border-t border-zinc-100 dark:border-zinc-800 space-y-2.5">
           <div className="flex items-center gap-2 text-xs font-bold text-zinc-700 dark:text-zinc-300">
-            <Globe className="w-4 h-4 text-red-600 dark:text-red-400" />
+            <Globe className="w-4 h-4 text-zinc-800 dark:text-zinc-200" />
             <span>{t.selectLanguage}</span>
           </div>
           <div className="grid grid-cols-2 gap-3">
@@ -1153,14 +1175,20 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   key={langOption.code}
                   type="button"
                   onClick={() => onSelectLanguage(langOption.code)}
-                  className={`p-3 rounded-xl border text-start transition-colors cursor-pointer ${
+                  className={`p-3 rounded-xl text-start transition-all cursor-pointer ${
                     active
-                      ? 'border-red-600 bg-red-50 dark:bg-red-950/40 text-red-900 dark:text-red-200'
-                      : 'border-zinc-200 dark:border-zinc-800 bg-stone-50 dark:bg-zinc-950 text-zinc-800 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800'
+                      ? 'btn-amazon-yellow'
+                      : 'border border-zinc-200 dark:border-zinc-800 bg-stone-50 dark:bg-zinc-950 text-zinc-800 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800'
                   }`}
                 >
                   <div className="text-sm font-bold">{langOption.nativeName}</div>
-                  <div className="text-xs text-zinc-500 dark:text-zinc-400">
+                  <div
+                    className={`text-xs ${
+                      active
+                        ? 'text-[#0F1111]/80'
+                        : 'text-zinc-500 dark:text-zinc-400'
+                    }`}
+                  >
                     {langOption.name}
                   </div>
                 </button>
@@ -1169,7 +1197,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </div>
         </div>
 
-        {/* Theme & Install App */}
+        {/* Theme, Rate App & Install App */}
         <div className="space-y-2.5 pt-2 border-t border-zinc-100 dark:border-zinc-800">
           <button
             type="button"
@@ -1178,21 +1206,41 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           >
             <span>{isDark ? t.themeToggleLight : t.themeToggleDark}</span>
             {isDark ? (
-              <Sun className="w-4 h-4 text-amber-400" />
+              <Sun className="w-4 h-4 text-[#FFD814]" />
             ) : (
               <Moon className="w-4 h-4 text-zinc-700" />
             )}
           </button>
 
-          <PWAInstallButton label={t.downloadApp} fullWidth />
+          {onOpenAppReview && (
+            <button
+              type="button"
+              onClick={onOpenAppReview}
+              className="w-full py-2.5 px-4 rounded-xl border border-[#FF9900]/40 bg-[#FFF8EB] dark:bg-zinc-950 hover:bg-[#FFEFC7] dark:hover:bg-zinc-800 text-sm font-bold text-[#0F1111] dark:text-zinc-100 flex items-center justify-between cursor-pointer transition-colors"
+            >
+              <span className="flex items-center gap-2">
+                <Star className="w-4 h-4 fill-[#FF9900] text-[#FF9900]" />
+                <span>Rate PriceHub Global</span>
+              </span>
+              <span className="font-mono text-xs font-bold text-[#CC0C39] dark:text-[#FFD814] tabular-nums">
+                {appRatingAvg.toFixed(1)} ★ ({appRatingCount})
+              </span>
+            </button>
+          )}
+
+          <PWAInstallButton
+            label={t.downloadApp}
+            fullWidth
+            onInstalled={onAppInstalled}
+          />
         </div>
       </div>
 
-      {/* Bottom Clear Red Log Out Button */}
+      {/* Bottom Amazon Amber Log Out Button */}
       <button
         type="button"
         onClick={onLogout}
-        className="w-full py-3 px-4 rounded-xl bg-red-600 hover:bg-red-700 text-white text-sm font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer shadow-xs"
+        className="btn-amazon-yellow w-full py-3 px-4 rounded-xl text-sm font-bold flex items-center justify-center gap-2 transition-all cursor-pointer"
       >
         <LogOut className="w-4 h-4" />
         <span>Log Out</span>

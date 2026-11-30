@@ -410,32 +410,38 @@ export const AuthGate: React.FC<AuthGateProps> = ({
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-neutral-100/80 dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100">
-      <header className="w-full max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 py-4 flex items-center justify-between">
-        <PriceHubBrand logoClassName="w-9 h-9" textClassName="text-lg" />
+    <div className="min-h-screen flex flex-col bg-[#EAEDED] dark:bg-[#0F1111] text-[#0F1111] dark:text-zinc-100">
+      <header className="w-full bg-[#131921] text-white border-b border-[#232F3E] shadow-xs">
+        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 py-3.5 flex items-center justify-between">
+          <PriceHubBrand
+            logoClassName="w-9 h-9"
+            textClassName="text-lg"
+            onDarkHeader
+          />
 
-        <button
-          type="button"
-          onClick={onToggleDark}
-          aria-label="Toggle theme"
-          className="w-9 h-9 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 hover:bg-zinc-50 dark:hover:bg-zinc-800 flex items-center justify-center cursor-pointer"
-        >
-          {isDark ? (
-            <Sun className="w-4 h-4 text-amber-400" />
-          ) : (
-            <Moon className="w-4 h-4 text-zinc-700" />
-          )}
-        </button>
+          <button
+            type="button"
+            onClick={onToggleDark}
+            aria-label="Toggle theme"
+            className="w-9 h-9 rounded-lg border border-white/25 bg-[#232F3E] hover:bg-[#2F3E52] flex items-center justify-center cursor-pointer"
+          >
+            {isDark ? (
+              <Sun className="w-4 h-4 text-[#FFD814]" />
+            ) : (
+              <Moon className="w-4 h-4 text-white" />
+            )}
+          </button>
+        </div>
       </header>
 
       <main className="flex-1 flex items-center justify-center px-4 py-6">
         <div className="w-full max-w-md rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 shadow-lg p-6 sm:p-8">
-          <div className="flex items-center gap-2 text-red-600 dark:text-red-400 text-xs font-semibold mb-2">
-            <ShieldCheck className="w-4 h-4" />
+          <div className="flex items-center gap-2 text-[#232F3E] dark:text-zinc-300 text-xs font-semibold mb-2">
+            <ShieldCheck className="w-4 h-4 text-[#FF9900]" />
             <span>Global Persistent Account · Stay Signed In</span>
           </div>
 
-          <h1 className="font-display text-2xl font-bold tracking-tight text-zinc-900 dark:text-zinc-50">
+          <h1 className="font-display text-2xl font-bold tracking-tight text-[#0F1111] dark:text-zinc-50">
             Welcome to PriceHub Global
           </h1>
           <p className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">
@@ -443,17 +449,17 @@ export const AuthGate: React.FC<AuthGateProps> = ({
           </p>
 
           {/* Primary Login Method Tabs: Phone Number vs Email */}
-          <div className="mt-5 grid grid-cols-2 p-1 rounded-xl bg-zinc-100 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800">
+          <div className="mt-5 grid grid-cols-2 p-1 rounded-xl bg-[#EAEDED] dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800">
             <button
               type="button"
               onClick={() => {
                 setAuthMethod('phone');
                 setError(null);
               }}
-              className={`py-2 rounded-lg text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+              className={`py-2 rounded-lg text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
                 authMethod === 'phone'
-                  ? 'bg-red-600 text-white shadow-xs'
-                  : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
+                  ? 'btn-amazon-yellow'
+                  : 'text-zinc-600 dark:text-zinc-400 hover:text-[#0F1111] dark:hover:text-zinc-200'
               }`}
             >
               <Phone className="w-3.5 h-3.5" />
@@ -465,10 +471,10 @@ export const AuthGate: React.FC<AuthGateProps> = ({
                 setAuthMethod('email');
                 setError(null);
               }}
-              className={`py-2 rounded-lg text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+              className={`py-2 rounded-lg text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
                 authMethod === 'email'
-                  ? 'bg-red-600 text-white shadow-xs'
-                  : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
+                  ? 'btn-amazon-yellow'
+                  : 'text-zinc-600 dark:text-zinc-400 hover:text-[#0F1111] dark:hover:text-zinc-200'
               }`}
             >
               <Mail className="w-3.5 h-3.5" />
@@ -537,9 +543,9 @@ export const AuthGate: React.FC<AuthGateProps> = ({
                               setDialDropdownOpen(false);
                               setDialSearch('');
                             }}
-                            className={`w-full px-3 py-2 flex items-center justify-between text-xs hover:bg-red-50 dark:hover:bg-red-950/30 cursor-pointer ${
+                            className={`w-full px-3 py-2 flex items-center justify-between text-xs hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer ${
                               country.code === selectedDialCountry
-                                ? 'bg-red-50 dark:bg-red-950/40 font-semibold text-red-700 dark:text-red-300'
+                                ? 'bg-[#FFF8EB] dark:bg-amber-400/20 font-semibold text-[#0F1111] dark:text-amber-200'
                                 : 'text-zinc-700 dark:text-zinc-200'
                             }`}
                           >
@@ -569,7 +575,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
                     value={phoneNumber}
                     onChange={(e) => setPhoneNumber(e.target.value)}
                     placeholder="300 1234567"
-                    className="flex-1 min-w-0 h-10 px-3 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-sm text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none focus:border-red-600 focus:ring-2 focus:ring-red-500/20 disabled:opacity-60"
+                    className="flex-1 min-w-0 h-10 px-3 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-sm text-[#0F1111] dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none focus:border-[#FF9900] focus:ring-2 focus:ring-[#FF9900]/30 disabled:opacity-60"
                   />
                 </div>
                 <p className="mt-1.5 text-[11px] text-zinc-500 dark:text-zinc-400">
@@ -582,9 +588,9 @@ export const AuthGate: React.FC<AuthGateProps> = ({
               {otpSent && (
                 <div className="space-y-3">
                   {demoOtpToast && (
-                    <div className="rounded-xl border border-amber-300 dark:border-amber-700/60 bg-amber-50 dark:bg-amber-950/40 px-3.5 py-2.5 flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2 text-xs text-amber-900 dark:text-amber-200">
-                        <Sparkles className="w-4 h-4 text-amber-600 shrink-0" />
+                    <div className="rounded-xl border border-[#FF9900]/45 bg-[#FFF8EB] dark:bg-amber-950/20 px-3.5 py-2.5 flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 text-xs text-[#0F1111] dark:text-amber-100">
+                        <Sparkles className="w-4 h-4 text-[#FF9900] shrink-0" />
                         <span>
                           Your verification code:{' '}
                           <strong className="font-mono text-sm tracking-wider">
@@ -595,7 +601,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
                       <button
                         type="button"
                         onClick={() => setOtpCode(demoOtpToast)}
-                        className="px-2 py-1 rounded-md bg-amber-500 hover:bg-amber-600 text-zinc-950 text-[11px] font-bold cursor-pointer shrink-0"
+                        className="btn-amazon-orange px-2.5 py-1 rounded-md text-[11px] font-bold cursor-pointer shrink-0"
                       >
                         Auto-fill
                       </button>
@@ -618,7 +624,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
                           setDemoOtpToast(null);
                           setError(null);
                         }}
-                        className="text-[11px] font-semibold text-red-600 dark:text-red-400 hover:underline cursor-pointer"
+                        className="text-[11px] font-semibold text-zinc-800 dark:text-zinc-200 hover:underline cursor-pointer"
                       >
                         Change Number
                       </button>
@@ -635,7 +641,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
                           setOtpCode(e.target.value.replace(/[^\d]/g, ''))
                         }
                         placeholder="••••••"
-                        className="w-full h-10 ps-9 pe-3 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 font-mono text-base tracking-[0.35em] text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none focus:border-red-600 focus:ring-2 focus:ring-red-500/20"
+                        className="w-full h-10 ps-9 pe-3 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 font-mono text-base tracking-[0.35em] text-[#0F1111] dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none focus:border-[#FF9900] focus:ring-2 focus:ring-[#FF9900]/30"
                       />
                     </div>
                   </div>
@@ -645,7 +651,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
               <button
                 type="submit"
                 disabled={isSubmitting}
-                className="w-full h-10 rounded-lg bg-red-600 hover:bg-red-700 text-white text-sm font-semibold transition-colors disabled:opacity-50 cursor-pointer"
+                className="btn-amazon-orange w-full h-10 rounded-lg text-sm font-bold transition-all disabled:opacity-50 cursor-pointer"
               >
                 {isSubmitting
                   ? 'Verifying...'
@@ -657,7 +663,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
           ) : (
             <div className="mt-5 space-y-4">
               {/* Email Sub-Tabs: Sign In vs Create Account */}
-              <div className="grid grid-cols-2 p-1 rounded-lg bg-stone-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800">
+              <div className="grid grid-cols-2 p-1 rounded-lg bg-[#EAEDED] dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800">
                 <button
                   type="button"
                   onClick={() => {
@@ -666,7 +672,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
                   }}
                   className={`py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
                     emailMode === 'login'
-                      ? 'bg-white dark:bg-zinc-800 text-zinc-900 dark:text-white shadow-xs'
+                      ? 'btn-amazon-yellow font-bold'
                       : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-200'
                   }`}
                 >
@@ -680,7 +686,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
                   }}
                   className={`py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
                     emailMode === 'signup'
-                      ? 'bg-white dark:bg-zinc-800 text-zinc-900 dark:text-white shadow-xs'
+                      ? 'btn-amazon-yellow font-bold'
                       : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-200'
                   }`}
                 >
@@ -710,7 +716,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
                       placeholder="you@example.com"
-                      className="w-full h-10 ps-9 pe-3 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-sm text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none focus:border-red-600 focus:ring-2 focus:ring-red-500/20"
+                      className="w-full h-10 ps-9 pe-3 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-sm text-[#0F1111] dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none focus:border-[#FF9900] focus:ring-2 focus:ring-[#FF9900]/30"
                     />
                   </div>
                 </div>
@@ -740,7 +746,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
                           ? 'Enter your password'
                           : 'Create a strong password'
                       }
-                      className="w-full h-10 ps-9 pe-10 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-sm text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none focus:border-red-600 focus:ring-2 focus:ring-red-500/20"
+                      className="w-full h-10 ps-9 pe-10 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-sm text-[#0F1111] dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none focus:border-[#FF9900] focus:ring-2 focus:ring-[#FF9900]/30"
                     />
                     <button
                       type="button"
@@ -781,7 +787,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
                         key={rule.label}
                         className={`flex items-center gap-1.5 ${
                           rule.ok
-                            ? 'text-emerald-700 dark:text-emerald-400 font-medium'
+                            ? 'text-zinc-900 dark:text-zinc-100 font-semibold'
                             : 'text-zinc-400 dark:text-zinc-500'
                         }`}
                       >
@@ -799,7 +805,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
                 <button
                   type="submit"
                   disabled={isSubmitting}
-                  className="w-full h-10 rounded-lg bg-red-600 hover:bg-red-700 text-white text-sm font-semibold transition-colors disabled:opacity-50 cursor-pointer"
+                  className="btn-amazon-orange w-full h-10 rounded-lg text-sm font-bold transition-all disabled:opacity-50 cursor-pointer"
                 >
                   {isSubmitting
                     ? 'Securing session...'

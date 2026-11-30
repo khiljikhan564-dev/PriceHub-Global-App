@@ -509,7 +509,7 @@ export const RewardsGiveawayView: React.FC<RewardsGiveawayViewProps> = ({
       {/* Header Row with Prominent Official Rules Button */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2.5">
-          <div className="w-10 h-10 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-900 flex items-center justify-center text-[#DC4B57] dark:text-rose-400 shrink-0">
+          <div className="bg-[#131921] text-[#FF9900] border border-[#232F3E] w-10 h-10 rounded-xl flex items-center justify-center shrink-0">
             <Gift className="w-5 h-5" />
           </div>
           <div>
@@ -527,7 +527,7 @@ export const RewardsGiveawayView: React.FC<RewardsGiveawayViewProps> = ({
           onClick={() => setShowOfficialRules(true)}
           className="px-3.5 py-2 rounded-xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 hover:bg-zinc-50 dark:hover:bg-zinc-800 text-xs sm:text-sm font-semibold text-zinc-800 dark:text-zinc-100 inline-flex items-center gap-1.5 shadow-xs cursor-pointer"
         >
-          <FileText className="w-4 h-4 text-[#DC4B57] dark:text-rose-400" />
+          <FileText className="w-4 h-4 text-zinc-800 dark:text-zinc-200" />
           <span>Official Rules</span>
         </button>
       </div>
@@ -536,7 +536,7 @@ export const RewardsGiveawayView: React.FC<RewardsGiveawayViewProps> = ({
       <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-5 sm:p-6 shadow-xs space-y-5">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div className="space-y-2">
-            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-900 text-emerald-700 dark:text-emerald-300 text-xs font-bold">
+            <div className="badge-amazon-deal inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold">
               <ShieldCheck className="w-3.5 h-3.5" />
               <span>100% FREE MONTHLY ENTRY • 0 FEE</span>
             </div>
@@ -555,8 +555,8 @@ export const RewardsGiveawayView: React.FC<RewardsGiveawayViewProps> = ({
           </div>
 
           {/* User Free Monthly Ticket Balance Box */}
-          <div className="rounded-xl border border-rose-200 dark:border-rose-900/60 bg-rose-50/70 dark:bg-rose-950/30 p-4 min-w-[200px] text-center shrink-0">
-            <div className="inline-flex items-center gap-1 text-xs font-semibold text-[#C93B47] dark:text-rose-300">
+          <div className="rounded-xl border border-[#FF9900]/45 bg-[#FFF8EB] dark:bg-amber-950/20 p-4 min-w-[200px] text-center shrink-0">
+            <div className="inline-flex items-center gap-1 text-xs font-bold text-[#CC0C39] dark:text-[#FFD814]">
               <Ticket className="w-3.5 h-3.5" />
               <span>Your Monthly Tickets</span>
             </div>
@@ -575,7 +575,7 @@ export const RewardsGiveawayView: React.FC<RewardsGiveawayViewProps> = ({
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-zinc-100 dark:border-zinc-800">
           <div className="rounded-xl bg-stone-50 dark:bg-zinc-950 border border-zinc-200/80 dark:border-zinc-800 p-3.5 flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
-              <Clock className="w-4 h-4 text-[#DC4B57] dark:text-rose-400 shrink-0" />
+              <Clock className="w-4 h-4 text-zinc-800 dark:text-zinc-200 shrink-0" />
               <div>
                 <div className="text-[11px] font-semibold text-zinc-500 dark:text-zinc-400">
                   Monthly Draw Countdown
@@ -598,7 +598,7 @@ export const RewardsGiveawayView: React.FC<RewardsGiveawayViewProps> = ({
                 {pad2(countdown.minutes)}m
               </span>
               <span>:</span>
-              <span className="px-2 py-1 rounded-md bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-[#DC4B57] dark:text-rose-400">
+              <span className="badge-amazon-amber px-2 py-1 rounded-md">
                 {pad2(countdown.seconds)}s
               </span>
             </div>
@@ -606,7 +606,7 @@ export const RewardsGiveawayView: React.FC<RewardsGiveawayViewProps> = ({
 
           <div className="rounded-xl bg-stone-50 dark:bg-zinc-950 border border-zinc-200/80 dark:border-zinc-800 p-3.5 flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
-              <Users className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+              <Users className="w-4 h-4 text-zinc-800 dark:text-zinc-200 shrink-0" />
               <div>
                 <div className="text-[11px] font-semibold text-zinc-500 dark:text-zinc-400">
                   Total Free Participants
@@ -641,7 +641,7 @@ export const RewardsGiveawayView: React.FC<RewardsGiveawayViewProps> = ({
       <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-5 sm:p-6 shadow-xs space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="space-y-1">
-            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900 text-amber-800 dark:text-amber-300 text-xs font-bold">
+            <div className="badge-amazon-amber inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold">
               <UserPlus className="w-3.5 h-3.5" />
               <span>REFERRAL PROGRAM</span>
             </div>
@@ -664,7 +664,7 @@ export const RewardsGiveawayView: React.FC<RewardsGiveawayViewProps> = ({
             <div className="font-mono text-2xl font-extrabold text-zinc-950 dark:text-white tabular-nums">
               {cappedReferralCount} / {rewards.referralTarget}
             </div>
-            <div className="text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
+            <div className="text-[11px] font-semibold text-zinc-800 dark:text-zinc-200">
               {rewards.referralVoucherUnlocked ? 'Voucher Unlocked!' : 'Friends Joined'}
             </div>
           </div>
@@ -682,7 +682,7 @@ export const RewardsGiveawayView: React.FC<RewardsGiveawayViewProps> = ({
           </div>
           <div className="w-full h-3 rounded-full bg-stone-100 dark:bg-zinc-800 overflow-hidden border border-zinc-200/80 dark:border-zinc-700">
             <div
-              className="h-full bg-[#DC4B57] transition-all duration-300 rounded-full"
+              className="h-full bar-amazon-orange transition-all duration-300 rounded-full"
               style={{ width: `${referralProgressPct}%` }}
             />
           </div>
@@ -694,15 +694,15 @@ export const RewardsGiveawayView: React.FC<RewardsGiveawayViewProps> = ({
               return (
                 <div
                   key={slotIdx}
-                  className={`rounded-xl border p-2 text-center ${
+                  className={`rounded-xl p-2 text-center ${
                     joined
-                      ? 'border-emerald-200 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/30 text-emerald-800 dark:text-emerald-200'
-                      : 'border-zinc-200 dark:border-zinc-800 bg-stone-50 dark:bg-zinc-950 text-zinc-400 dark:text-zinc-500'
+                      ? 'badge-amazon-amber'
+                      : 'border border-zinc-200 dark:border-zinc-800 bg-stone-50 dark:bg-zinc-950 text-zinc-400 dark:text-zinc-500'
                   }`}
                 >
                   <div className="flex items-center justify-center mb-1">
                     {joined ? (
-                      <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                      <CheckCircle2 className="w-4 h-4 text-[#0F1111]" />
                     ) : (
                       <Users className="w-4 h-4" />
                     )}
@@ -718,14 +718,14 @@ export const RewardsGiveawayView: React.FC<RewardsGiveawayViewProps> = ({
 
         {/* Unlocked Voucher Banner OR Locked Preview */}
         {rewards.referralVoucherUnlocked ? (
-          <div className="rounded-xl border border-emerald-300 dark:border-emerald-800 bg-emerald-50/80 dark:bg-emerald-950/35 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="rounded-xl border border-[#FF9900]/45 bg-[#FFF8EB] dark:bg-amber-950/20 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="space-y-1">
-              <div className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-800 dark:text-emerald-300">
+              <div className="inline-flex items-center gap-1.5 text-xs font-bold text-[#CC0C39] dark:text-[#FFD814]">
                 <CheckCircle2 className="w-4 h-4" />
                 <span>Rs. 100 Shopping Voucher Unlocked!</span>
               </div>
               <div className="flex items-center gap-2 flex-wrap">
-                <span className="font-mono text-base font-extrabold text-zinc-950 dark:text-white tracking-wider bg-white dark:bg-zinc-900 px-3 py-1 rounded-lg border border-emerald-200 dark:border-emerald-800">
+                <span className="font-mono text-base font-extrabold text-zinc-950 dark:text-white tracking-wider bg-white dark:bg-zinc-900 px-3 py-1 rounded-lg border border-zinc-300 dark:border-zinc-700">
                   {rewards.referralVoucherCode || 'PHG100-UNLOCKED'}
                 </span>
                 <button
@@ -736,7 +736,7 @@ export const RewardsGiveawayView: React.FC<RewardsGiveawayViewProps> = ({
                       'voucher'
                     )
                   }
-                  className="px-2.5 py-1.5 rounded-lg border border-emerald-300 dark:border-emerald-700 bg-white dark:bg-zinc-900 text-xs font-semibold text-emerald-800 dark:text-emerald-200 inline-flex items-center gap-1 cursor-pointer"
+                  className="px-2.5 py-1.5 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-xs font-semibold text-zinc-900 dark:text-zinc-100 inline-flex items-center gap-1 cursor-pointer"
                 >
                   <Copy className="w-3.5 h-3.5" />
                   <span>{copiedType === 'voucher' ? 'Copied' : 'Copy Voucher'}</span>
@@ -747,7 +747,7 @@ export const RewardsGiveawayView: React.FC<RewardsGiveawayViewProps> = ({
             <button
               type="button"
               onClick={onBrowseHome}
-              className="px-4 py-2.5 rounded-xl bg-[#DC4B57] hover:bg-[#C93B47] text-white text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer"
+              className="btn-amazon-orange px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer transition-all"
             >
               <ShoppingBag className="w-4 h-4" />
               <span>Shop &amp; Redeem Now</span>
@@ -761,7 +761,7 @@ export const RewardsGiveawayView: React.FC<RewardsGiveawayViewProps> = ({
                 <strong>Rs. 100 Shopping Voucher:</strong> Automatically unlocks in your account when all 5 friends join.
               </span>
             </div>
-            <span className="text-[11px] font-bold px-2.5 py-1 rounded-md bg-zinc-200/80 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 shrink-0">
+            <span className="badge-amazon-amber text-[11px] font-bold px-2.5 py-1 rounded-md shrink-0">
               {cappedReferralCount}/5
             </span>
           </div>
@@ -809,7 +809,7 @@ export const RewardsGiveawayView: React.FC<RewardsGiveawayViewProps> = ({
               <button
                 type="button"
                 onClick={handleShareReferral}
-                className="px-3 py-1.5 rounded-lg bg-[#DC4B57] hover:bg-[#C93B47] text-white text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+                className="btn-amazon-orange px-3 py-1.5 rounded-lg text-xs font-bold inline-flex items-center gap-1 cursor-pointer transition-all"
               >
                 <Share2 className="w-3.5 h-3.5" />
                 <span>Invite</span>
@@ -819,8 +819,8 @@ export const RewardsGiveawayView: React.FC<RewardsGiveawayViewProps> = ({
         </div>
 
         {/* Shopping-Only Voucher Rule Notice */}
-        <div className="rounded-xl border border-amber-200/80 dark:border-amber-900/60 bg-amber-50/70 dark:bg-amber-950/25 px-4 py-3 text-xs text-amber-900 dark:text-amber-200 flex items-start gap-2.5">
-          <ShoppingBag className="w-4 h-4 text-amber-700 dark:text-amber-300 shrink-0 mt-0.5" />
+        <div className="rounded-xl border border-[#FF9900]/40 bg-[#FFF8EB] dark:bg-amber-950/20 px-4 py-3 text-xs text-zinc-700 dark:text-zinc-300 flex items-start gap-2.5">
+          <ShoppingBag className="w-4 h-4 text-[#FF9900] shrink-0 mt-0.5" />
           <span>
             <strong>Shopping-Only Voucher Policy:</strong> This Rs. 100 Shopping Voucher can{' '}
             <strong>ONLY be redeemed toward shopping purchases through Price Hub Global</strong>. It cannot be withdrawn, transferred, or redeemed as cash.
@@ -845,18 +845,18 @@ export const RewardsGiveawayView: React.FC<RewardsGiveawayViewProps> = ({
               value={friendCodeInput}
               onChange={(e) => setFriendCodeInput(e.target.value)}
               placeholder="Enter friend's code (e.g. PHG-A1B2C3)"
-              className="flex-1 h-9 px-3 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-stone-50 dark:bg-zinc-950 text-xs sm:text-sm text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-zinc-500"
+              className="flex-1 h-9 px-3 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-stone-50 dark:bg-zinc-950 text-xs sm:text-sm text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-[#FF9900]"
             />
             <button
               type="submit"
               disabled={!friendCodeInput.trim() || loadingAction === 'referral'}
-              className="h-9 px-4 rounded-lg bg-zinc-900 hover:bg-zinc-800 dark:bg-zinc-100 dark:hover:bg-white dark:text-zinc-900 text-white text-xs font-semibold whitespace-nowrap disabled:opacity-50 cursor-pointer"
+              className="btn-amazon-yellow h-9 px-4 rounded-lg text-xs font-bold whitespace-nowrap disabled:opacity-50 cursor-pointer transition-all"
             >
               {loadingAction === 'referral' ? 'Applying...' : 'Apply Code'}
             </button>
           </form>
         ) : (
-          <div className="pt-2 border-t border-zinc-100 dark:border-zinc-800 text-xs text-emerald-700 dark:text-emerald-400 font-medium flex items-center gap-1.5">
+          <div className="pt-2 border-t border-zinc-100 dark:border-zinc-800 text-xs text-zinc-800 dark:text-zinc-200 font-medium flex items-center gap-1.5">
             <CheckCircle2 className="w-3.5 h-3.5" />
             <span>Joined using friend’s referral code: {rewards.referredByCode}</span>
           </div>
@@ -866,7 +866,7 @@ export const RewardsGiveawayView: React.FC<RewardsGiveawayViewProps> = ({
       {/* Earn Free Monthly Reward Tickets (3 Zero-Fee Methods) */}
       <div className="space-y-3">
         <h2 className="font-display text-base sm:text-lg font-bold text-zinc-900 dark:text-zinc-50 flex items-center gap-2">
-          <Sparkles className="w-4 h-4 text-amber-500" />
+          <Sparkles className="w-4 h-4 text-zinc-800 dark:text-zinc-200" />
           <span>Ways to Earn Free Monthly Draw Tickets (0 Fee)</span>
         </h2>
 
@@ -875,11 +875,11 @@ export const RewardsGiveawayView: React.FC<RewardsGiveawayViewProps> = ({
           <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-4 sm:p-5 flex flex-col justify-between gap-4">
             <div className="flex items-start justify-between gap-3">
               <div className="space-y-1">
-                <span className="inline-block text-[11px] font-bold px-2 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300">
+                <span className="badge-amazon-amber inline-block text-[11px] font-bold px-2 py-0.5 rounded">
                   +1 Free Ticket / Day
                 </span>
                 <h3 className="text-sm sm:text-base font-bold text-zinc-900 dark:text-zinc-50 flex items-center gap-1.5">
-                  <CalendarCheck className="w-4 h-4 text-[#DC4B57] dark:text-rose-400" />
+                  <CalendarCheck className="w-4 h-4 text-[#FF9900]" />
                   <span>Daily Free Check-In</span>
                 </h3>
                 <p className="text-xs text-zinc-500 dark:text-zinc-400">
@@ -892,10 +892,10 @@ export const RewardsGiveawayView: React.FC<RewardsGiveawayViewProps> = ({
               type="button"
               disabled={rewards.checkedInToday || loadingAction === 'checkin'}
               onClick={handleDailyCheckIn}
-              className={`w-full py-2.5 px-4 rounded-xl text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 transition-colors ${
+              className={`w-full py-2.5 px-4 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 transition-all ${
                 rewards.checkedInToday
-                  ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-900 cursor-default'
-                  : 'bg-[#DC4B57] hover:bg-[#C93B47] text-white cursor-pointer'
+                  ? 'bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 border border-zinc-300 dark:border-zinc-700 cursor-default'
+                  : 'btn-amazon-orange cursor-pointer'
               }`}
             >
               {rewards.checkedInToday ? (
@@ -919,11 +919,11 @@ export const RewardsGiveawayView: React.FC<RewardsGiveawayViewProps> = ({
           {/* Method 2: Share Deals */}
           <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-4 sm:p-5 flex flex-col justify-between gap-4">
             <div className="space-y-1">
-              <span className="inline-block text-[11px] font-bold px-2 py-0.5 rounded bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300">
+              <span className="badge-amazon-amber inline-block text-[11px] font-bold px-2 py-0.5 rounded">
                 +2 Free Tickets ({rewards.sharesToday}/{rewards.maxDailyShares} today)
               </span>
               <h3 className="text-sm sm:text-base font-bold text-zinc-900 dark:text-zinc-50 flex items-center gap-1.5">
-                <Share2 className="w-4 h-4 text-[#DC4B57] dark:text-rose-400" />
+                <Share2 className="w-4 h-4 text-[#FF9900]" />
                 <span>Share Deals with Friends</span>
               </h3>
               <p className="text-xs text-zinc-500 dark:text-zinc-400">
@@ -938,7 +938,7 @@ export const RewardsGiveawayView: React.FC<RewardsGiveawayViewProps> = ({
                 loadingAction === 'share'
               }
               onClick={handleShareDeal}
-              className="w-full py-2.5 px-4 rounded-xl bg-zinc-900 hover:bg-zinc-800 dark:bg-zinc-100 dark:hover:bg-white dark:text-zinc-900 text-white text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50 cursor-pointer"
+              className="btn-amazon-orange w-full py-2.5 px-4 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 transition-all disabled:opacity-50 cursor-pointer"
             >
               <Share2 className="w-4 h-4" />
               <span>
@@ -959,11 +959,11 @@ export const RewardsGiveawayView: React.FC<RewardsGiveawayViewProps> = ({
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <span className="inline-block text-[11px] font-bold px-2 py-0.5 rounded bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 mb-1">
+              <span className="badge-amazon-amber inline-block text-[11px] font-bold px-2 py-0.5 rounded mb-1">
                 Optional • +3 Free Bonus Tickets
               </span>
               <h3 className="text-sm sm:text-base font-bold text-zinc-900 dark:text-zinc-50 flex items-center gap-1.5">
-                <Receipt className="w-4 h-4 text-[#DC4B57] dark:text-rose-400" />
+                <Receipt className="w-4 h-4 text-[#FF9900]" />
                 <span>Submit Store Order ID (Optional — No Purchase Required)</span>
               </h3>
               <p className="text-xs text-zinc-500 dark:text-zinc-400">
@@ -979,12 +979,12 @@ export const RewardsGiveawayView: React.FC<RewardsGiveawayViewProps> = ({
               onChange={(e) => setOrderIdInput(e.target.value)}
               placeholder="Enter Order ID (e.g. #PHG-48291 or store ref)"
               aria-label="Store Order ID"
-              className="flex-1 h-10 px-3.5 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-stone-50 dark:bg-zinc-950 text-xs sm:text-sm text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-zinc-500"
+              className="flex-1 h-10 px-3.5 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-stone-50 dark:bg-zinc-950 text-xs sm:text-sm text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-[#FF9900]"
             />
             <button
               type="submit"
               disabled={!orderIdInput.trim() || loadingAction === 'order'}
-              className="h-10 px-5 rounded-xl bg-[#DC4B57] hover:bg-[#C93B47] text-white text-xs sm:text-sm font-semibold whitespace-nowrap transition-colors disabled:opacity-50 cursor-pointer"
+              className="btn-amazon-yellow h-10 px-5 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap transition-all disabled:opacity-50 cursor-pointer"
             >
               {loadingAction === 'order' ? 'Submitting...' : 'Add Bonus Tickets'}
             </button>
@@ -996,13 +996,13 @@ export const RewardsGiveawayView: React.FC<RewardsGiveawayViewProps> = ({
       <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-5 space-y-3.5">
         <div className="flex items-center justify-between gap-2">
           <h2 className="font-display text-base sm:text-lg font-bold text-zinc-900 dark:text-zinc-50 flex items-center gap-2">
-            <Award className="w-5 h-5 text-amber-500" />
+            <Award className="w-5 h-5 text-zinc-800 dark:text-zinc-200" />
             <span>Recent Verified Monthly Winners</span>
           </h2>
           <button
             type="button"
             onClick={onBrowseHome}
-            className="text-xs font-semibold text-[#DC4B57] dark:text-rose-400 hover:underline cursor-pointer"
+            className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 hover:underline cursor-pointer"
           >
             Browse Live Deals
           </button>
@@ -1017,7 +1017,7 @@ export const RewardsGiveawayView: React.FC<RewardsGiveawayViewProps> = ({
               <div className="min-w-0">
                 <div className="text-xs sm:text-sm font-bold text-zinc-900 dark:text-zinc-100 truncate">
                   {winner.name} - {winner.city}{' '}
-                  <span className="text-emerald-700 dark:text-emerald-400">
+                  <span className="text-zinc-700 dark:text-zinc-300">
                     | {winner.status}
                   </span>
                 </div>
@@ -1025,7 +1025,7 @@ export const RewardsGiveawayView: React.FC<RewardsGiveawayViewProps> = ({
                   {winner.prizeTitle} • {winner.monthLabel}
                 </div>
               </div>
-              <span className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 text-[11px] font-semibold shrink-0">
+              <span className="badge-amazon-amber inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-bold shrink-0">
                 <CheckCircle2 className="w-3.5 h-3.5" />
                 <span>Verified</span>
               </span>
@@ -1042,7 +1042,7 @@ export const RewardsGiveawayView: React.FC<RewardsGiveawayViewProps> = ({
         <button
           type="button"
           onClick={() => setShowOfficialRules(true)}
-          className="text-xs font-semibold text-[#DC4B57] dark:text-rose-400 hover:underline cursor-pointer"
+          className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 hover:underline cursor-pointer"
         >
           Read Full Official Monthly Giveaway Rules
         </button>
@@ -1120,7 +1120,7 @@ export const RewardsGiveawayView: React.FC<RewardsGiveawayViewProps> = ({
             <button
               type="button"
               onClick={() => setShowOfficialRules(false)}
-              className="w-full py-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 dark:bg-zinc-100 dark:hover:bg-white dark:text-zinc-900 text-white text-xs sm:text-sm font-semibold cursor-pointer"
+              className="btn-amazon-orange w-full py-2.5 rounded-xl text-xs sm:text-sm font-bold cursor-pointer transition-all"
             >
               Close Rules
             </button>

@@ -6,6 +6,13 @@
     --font-display: 'Outfit', system-ui, -apple-system, sans-serif;
     --font-sans: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
     --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+    --amazon-navy: #131921;
+    --amazon-slate: #232F3E;
+    --amazon-orange: #FF9900;
+    --amazon-yellow: #FFD814;
+    --amazon-bg: #EAEDED;
+    --amazon-deal: #CC0C39;
+    --amazon-ink: #0F1111;
   }
 
   html {
@@ -25,6 +32,73 @@
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+}
+
+/* Signature Amazon Amber-Yellow Button ("Add to Cart" / Highlights / Active Tabs) */
+.btn-amazon-yellow {
+  background: linear-gradient(180deg, #FFE26A 0%, #FFD814 55%, #F7CA00 100%);
+  color: #0F1111;
+  border: 1px solid #FCD200;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.72),
+    0 2px 5px rgba(15, 17, 17, 0.12);
+}
+
+.btn-amazon-yellow:hover:not(:disabled) {
+  background: linear-gradient(180deg, #FFD814 0%, #F7CA00 55%, #F2C200 100%);
+  border-color: #E8B800;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.78),
+    0 3px 8px rgba(15, 17, 17, 0.18);
+}
+
+.btn-amazon-yellow:active:not(:disabled) {
+  background: linear-gradient(180deg, #F7CA00 0%, #E8B800 100%);
+  box-shadow: inset 0 1px 2px rgba(15, 17, 17, 0.22);
+}
+
+/* Signature Amazon Warm Orange Button ("Order Now" / "Buy" / "Install App" / Primary Actions) */
+.btn-amazon-orange {
+  background: linear-gradient(180deg, #FFB84D 0%, #FFA41C 52%, #FF9900 100%);
+  color: #0F1111;
+  border: 1px solid #E47911;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.55),
+    0 2px 5px rgba(15, 17, 17, 0.15);
+}
+
+.btn-amazon-orange:hover:not(:disabled) {
+  background: linear-gradient(180deg, #FFA41C 0%, #FF9900 55%, #FA8900 100%);
+  border-color: #C7680D;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.65),
+    0 4px 10px rgba(15, 17, 17, 0.22);
+}
+
+.btn-amazon-orange:active:not(:disabled) {
+  background: linear-gradient(180deg, #FA8900 0%, #E47911 100%);
+  box-shadow: inset 0 1px 2px rgba(15, 17, 17, 0.25);
+}
+
+/* Amazon Deal / Savings Red Badge */
+.badge-amazon-deal {
+  background-color: #CC0C39;
+  color: #FFFFFF;
+  border: 1px solid #A8092E;
+}
+
+/* Amazon Amber Highlight Badge */
+.badge-amazon-amber {
+  background: linear-gradient(180deg, #FFE26A 0%, #FFD814 100%);
+  color: #0F1111;
+  border: 1px solid #F2C200;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.65);
+}
+
+/* Amazon Progress Bar Fill */
+.bar-amazon-orange {
+  background: linear-gradient(90deg, #FFD814 0%, #FF9900 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45);
 }
 
 @media (prefers-reduced-motion: reduce) {

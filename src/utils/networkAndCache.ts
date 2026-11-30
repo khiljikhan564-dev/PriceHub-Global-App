@@ -78,7 +78,7 @@ export interface CachedFeedEntry {
 }
 
 const FEED_CACHE_INDEX_KEY = 'pricehub_feed_cache_index_v1';
-const FEED_CACHE_PREFIX = 'pricehub_feed_v2:';
+const FEED_CACHE_PREFIX = 'pricehub_feed_v4:';
 const LEGACY_CACHE_PREFIX = 'pricehub_feed_v1:';
 const FEED_CACHE_TTL_MS = 45 * 60 * 1000; // 45 minutes fresh window
 const IDB_NAME = 'pricehub_global_cache_db';
@@ -126,7 +126,7 @@ function sanitizeProductsForCache(products: ProductResult[]): ProductResult[] {
     bestStore: sanitizePlainText(p.bestStore, 80),
     formattedBestPrice: sanitizePlainText(p.formattedBestPrice, 40),
     imageUrl: p.imageUrl ? sanitizeExternalHttpsUrl(p.imageUrl, p.title) : '',
-    offers: (Array.isArray(p.offers) ? p.offers : []).slice(0, 6).map((o) => ({
+    offers: (Array.isArray(p.offers) ? p.offers : []).slice(0, 8).map((o) => ({
       ...o,
       storeName: sanitizePlainText(o.storeName, 80),
       storeShortCode: sanitizePlainText(o.storeShortCode, 6),

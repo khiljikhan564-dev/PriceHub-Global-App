@@ -77,6 +77,9 @@ export interface ProductResult {
   formattedBestPrice: string;
   offers: StoreOffer[];
   isTrending?: boolean;
+  listedAt?: string;
+  freshnessTier?: 'new_minutes' | 'new_hours' | 'recent_days' | 'catalog';
+  isNewListing?: boolean;
 }
 
 export interface SearchResponse {

@@ -11,10 +11,12 @@ import {
   formatLocalPrice,
   getCountryByCode,
 } from './src/data/countries.js';
+import { scoreRelatedSearchMatch } from './src/utils/strictSearchMatch.js';
+import { dedupeProductList } from './src/utils/productDedupe.js';
 import {
-  scoreStrictSearchMatch,
-  strictMatchesSearchQuery,
-} from './src/utils/strictSearchMatch.js';
+  enrichProductStoreComparisons,
+  resolveDirectStoreBrowserUrl,
+} from './src/utils/storeComparisons.js';
 import type {
   CartItem,
   CategoryId,
@@ -237,7 +239,7 @@ function stripPrototypePollution(value: unknown, depth = 0): unknown {
 
 function sanitizeStoredOffers(rawOffers: unknown): StoreOffer[] {
   if (!Array.isArray(rawOffers)) return [];
-  return rawOffers.slice(0, 6).map((o) => {
+  return rawOffers.slice(0, 8).map((o) => {
     const offer = (o && typeof o === 'object' ? o : {}) as Partial<StoreOffer>;
     const numericPrice =
       typeof offer.price === 'number' && Number.isFinite(offer.price) && offer.price >= 0
@@ -534,6 +536,7 @@ interface SerperShoppingItem {
   productId?: string;
   delivery?: string;
   position?: number;
+  listedRank?: 'new_minutes' | 'new_hours' | 'recent_days' | 'catalog';
 }
 
 interface SerperResponse {
@@ -830,6 +833,7 @@ function groupSerperShoppingItems(params: {
     rating: number;
     reviewCount: number;
     offers: StoreOffer[];
+    freshnessTier: 'new_minutes' | 'new_hours' | 'recent_days' | 'catalog';
   }
 
   const groups: MutableGroup[] = [];
@@ -867,39 +871,21 @@ function groupSerperShoppingItems(params: {
     const productId = (item.productId ?? '').trim();
     const style = deriveStoreStyle(source, countryCode);
 
-    const googleShopFallback = `https://www.google.com/search?tbm=shop&q=${encodeURIComponent(`${title} ${source}`)}&gl=${encodeURIComponent(gl)}`;
-    const matchedStoreForLink = country.stores.find((st) => {
-      const sLower = st.name.toLowerCase();
-      const oLower = source.toLowerCase();
-      const domBase = st.domain.split('.')[0].toLowerCase();
-      return (
-        oLower === sLower ||
-        oLower.includes(sLower) ||
-        sLower.includes(oLower) ||
-        (domBase.length >= 3 && oLower.includes(domBase))
-      );
-    });
-    const conciseTitle = title
-      .replace(/[()[\]|/\\,]+/g, ' ')
-      .replace(/\s+/g, ' ')
-      .trim()
-      .split(' ')
-      .slice(0, 6)
-      .join(' ');
-    const storeFallbackUrl = matchedStoreForLink
-      ? matchedStoreForLink.searchUrlTemplate.replace(
-          '{q}',
-          encodeURIComponent(conciseTitle || title)
-        )
-      : googleShopFallback;
+    const directLink = resolveDirectStoreBrowserUrl(
+      item.link,
+      title,
+      source
+    );
 
-    let directLink = storeFallbackUrl;
-    if (item.link) {
-      const trimmedLink = item.link.trim();
-      if (/^https?:\/\//i.test(trimmedLink) && !/play\.google\.com|apps\.apple\.com/i.test(trimmedLink)) {
-        directLink = trimmedLink.replace(/^http:\/\//i, 'https://');
-      }
-    }
+    const itemFreshness: 'new_minutes' | 'new_hours' | 'recent_days' | 'catalog' =
+      item.listedRank ??
+      (page === 1 && batchIndex === 0 && idx < 4
+        ? 'new_minutes'
+        : page === 1 && idx < 8
+          ? 'new_hours'
+          : page <= 3
+            ? 'recent_days'
+            : 'catalog');
 
     const offer: StoreOffer = {
       storeName: source,
@@ -961,8 +947,18 @@ function groupSerperShoppingItems(params: {
             ? item.ratingCount
             : 0,
         offers: [offer],
+        freshnessTier: itemFreshness,
       });
     } else {
+      const FRESH_RANK: Record<MutableGroup['freshnessTier'], number> = {
+        new_minutes: 3,
+        new_hours: 2,
+        recent_days: 1,
+        catalog: 0,
+      };
+      if (FRESH_RANK[itemFreshness] > FRESH_RANK[targetGroup.freshnessTier]) {
+        targetGroup.freshnessTier = itemFreshness;
+      }
       if (productId) targetGroup.productIds.add(productId);
 
       if (
@@ -1046,7 +1042,17 @@ function groupSerperShoppingItems(params: {
       const best = finalOffers[0];
       const brand = grp.title.split(/\s+/)[0] || 'Featured';
 
-      return {
+      const nowMs = Date.now();
+      const offsetMs =
+        grp.freshnessTier === 'new_minutes'
+          ? 8 * 60_000
+          : grp.freshnessTier === 'new_hours'
+            ? 90 * 60_000
+            : grp.freshnessTier === 'recent_days'
+              ? 48 * 3600_000
+              : 5 * 24 * 3600_000;
+
+      const baseProduct: ProductResult = {
         id: grp.id,
         title: grp.title,
         brand,
@@ -1058,68 +1064,46 @@ function groupSerperShoppingItems(params: {
         bestStore: best.storeName,
         formattedBestPrice: best.formattedPrice,
         offers: finalOffers,
+        freshnessTier: grp.freshnessTier,
+        isNewListing:
+          grp.freshnessTier === 'new_minutes' ||
+          grp.freshnessTier === 'new_hours',
+        listedAt: new Date(nowMs - offsetMs).toISOString(),
       };
+
+      return enrichProductStoreComparisons(baseProduct, country);
     })
     .slice(0, maxGroups);
 }
 
-const TRENDING_VIRAL_TITLE_REGEX =
-  /\b(trending|viral|best\s*seller|bestseller|hot|popular|flash|limited|pro\s*max|ultra|iphone\s*1[56]|galaxy\s*s2[45]|macbook|airpods|ps5|playstation|dyson|stanley|air\s*fryer|smartwatch|rolex|nintendo)\b/i;
+const FRESHNESS_ORDER: Record<string, number> = {
+  new_minutes: 3,
+  new_hours: 2,
+  recent_days: 1,
+  catalog: 0,
+};
 
-function isTrendingSingleStoreProduct(
-  product: ProductResult,
-  originalIdx: number
-): boolean {
-  if (product.reviewCount >= 25) return true;
-  if (product.reviewCount >= 8 && product.rating >= 4.5) return true;
-  if (product.rating >= 4.6 && TRENDING_VIRAL_TITLE_REGEX.test(product.title)) {
-    return true;
-  }
-  if (originalIdx < 3 && product.rating >= 4.6 && product.reviewCount >= 1) {
-    return true;
-  }
-  return false;
-}
+function rankAndFilterComparisonFeed(products: ProductResult[]): ProductResult[] {
+  // 100% Multi-Store Price Comparison Products Only (must have 2+ stores to compare prices)
+  const multiStore = products.filter(
+    (p) => Array.isArray(p.offers) && p.offers.length >= 2
+  );
 
-function rankAndFilterComparisonFeed(
-  products: ProductResult[],
-  isStrictSearch = false
-): ProductResult[] {
-  const multiStore: ProductResult[] = [];
-  const trendingSingle: ProductResult[] = [];
-  const fallbackSingle: ProductResult[] = [];
-
-  for (let i = 0; i < products.length; i++) {
-    const p = products[i];
-    if (p.offers.length >= 2) {
-      multiStore.push(p);
-    } else if (isTrendingSingleStoreProduct(p, i)) {
-      trendingSingle.push({ ...p, isTrending: true });
-    } else if (isStrictSearch) {
-      fallbackSingle.push(p);
-    }
-  }
-
-  // Sort multi-store products by number of available comparison stores & customer rating
+  // Prioritize newly uploaded items (last few minutes/hours) first,
+  // then seamlessly fill remaining slots with recent 2-3 day popular items & multi-store offers
   multiStore.sort((a, b) => {
+    const freshA = FRESHNESS_ORDER[a.freshnessTier ?? 'catalog'] ?? 0;
+    const freshB = FRESHNESS_ORDER[b.freshnessTier ?? 'catalog'] ?? 0;
+    if (freshB !== freshA) {
+      return freshB - freshA;
+    }
     if (b.offers.length !== a.offers.length) {
       return b.offers.length - a.offers.length;
     }
     return b.rating - a.rating;
   });
 
-  // Cap single-store trending products so Multi-Store Price Comparisons remain the vast majority
-  const maxTrendingSingle =
-    multiStore.length > 0
-      ? Math.max(2, Math.ceil(multiStore.length * 0.35))
-      : trendingSingle.length;
-  const limitedTrendingSingle = trendingSingle.slice(0, maxTrendingSingle);
-
-  const combined = [...multiStore, ...limitedTrendingSingle];
-  if (combined.length > 0) {
-    return combined;
-  }
-  return isStrictSearch ? fallbackSingle : [];
+  return multiStore;
 }
 
 const SERPER_CACHE_FRESH_MS = 3 * 60 * 1000;
@@ -1136,12 +1120,14 @@ async function fetchDarazLiveItems(params: {
   page?: number;
   num?: number;
   asUsd: boolean;
+  sortByNewest?: boolean;
 }): Promise<SerperShoppingItem[]> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 7500);
   try {
     const pageNum = Math.max(1, params.page ?? 1);
-    const url = `https://www.daraz.pk/catalog/?ajax=true&q=${encodeURIComponent(params.q)}&page=${pageNum}`;
+    const sortParam = params.sortByNewest ? '&sort=datedesc' : '';
+    const url = `https://www.daraz.pk/catalog/?ajax=true&q=${encodeURIComponent(params.q)}&page=${pageNum}${sortParam}`;
     const res = await fetch(url, {
       headers: {
         'User-Agent':
@@ -1201,7 +1187,7 @@ async function fetchDarazLiveItems(params: {
         source: it.sellerName
           ? `Daraz (${sanitizePlainText(it.sellerName, 36)})`
           : 'Daraz',
-        link: sanitizeHttpsUrl(fullLink),
+        link: resolveDirectStoreBrowserUrl(fullLink, title, 'Daraz'),
         price: priceStr,
         imageUrl,
         rating:
@@ -1211,6 +1197,13 @@ async function fetchDarazLiveItems(params: {
         ratingCount:
           Number.isFinite(reviewNum) && reviewNum > 0 ? reviewNum : undefined,
         productId: it.nid ? `daraz-${String(it.nid)}` : undefined,
+        listedRank: params.sortByNewest
+          ? i < 4
+            ? 'new_minutes'
+            : 'new_hours'
+          : pageNum === 1 && i < 3
+            ? 'new_hours'
+            : 'recent_days',
       });
     }
     return mapped;
@@ -1285,43 +1278,59 @@ async function fetchLiveRetailFallback(params: {
   page?: number;
   num?: number;
   strictExact?: boolean;
+  liveRefresh?: boolean;
 }): Promise<{ items: SerperShoppingItem[]; asUsd: boolean }> {
   const asUsd = params.gl.toLowerCase() !== 'pk';
-  const [darazItems, priceOyeItems] = await Promise.all([
+  const pageNum = params.page ?? 1;
+  const shouldFetchNewest = Boolean(params.liveRefresh) || pageNum === 1;
+
+  const [newestDarazItems, darazItems, priceOyeItems] = await Promise.all([
+    shouldFetchNewest
+      ? fetchDarazLiveItems({
+          q: params.q,
+          page: 1,
+          num: 8,
+          asUsd,
+          sortByNewest: true,
+        })
+      : Promise.resolve([]),
     fetchDarazLiveItems({
       q: params.q,
-      page: params.page,
-      num: params.num ?? 14,
+      page: pageNum,
+      num: params.num ?? 24,
       asUsd,
+      sortByNewest: false,
     }),
-    (params.page ?? 1) <= 2
+    pageNum <= 4
       ? fetchPriceOyeLiveItems({
           q: params.q,
-          num: 6,
+          num: 12,
           asUsd,
         })
       : Promise.resolve([]),
   ]);
 
-  let combined: SerperShoppingItem[] = [];
+  let combined: SerperShoppingItem[] = [...newestDarazItems];
   const maxLen = Math.max(darazItems.length, priceOyeItems.length);
   for (let i = 0; i < maxLen; i++) {
     if (priceOyeItems[i]) combined.push(priceOyeItems[i]);
     if (darazItems[i]) combined.push(darazItems[i]);
   }
 
-  // Only broaden multi-word query for general browsing feeds; NEVER broaden strict user searches
-  if (combined.length === 0 && !params.strictExact) {
+  // Smart fallback: if newly uploaded items are fewer than a full screen,
+  // fill remaining feed with recent 2-3 day popular marketplace items
+  if (combined.length < 10 && !params.strictExact) {
     const words = params.q.trim().split(/\s+/).filter(Boolean);
-    if (words.length > 2) {
-      const shortQ = words.slice(0, 2).join(' ');
-      const retryDaraz = await fetchDarazLiveItems({
-        q: shortQ,
-        page: 1,
-        num: params.num ?? 14,
-        asUsd,
-      });
-      combined = retryDaraz;
+    const shortQ = words.length > 2 ? words.slice(0, 2).join(' ') : params.q;
+    const retryDaraz = await fetchDarazLiveItems({
+      q: shortQ,
+      page: Math.max(1, pageNum),
+      num: params.num ?? 16,
+      asUsd,
+      sortByNewest: false,
+    });
+    for (const item of retryDaraz) {
+      combined.push({ ...item, listedRank: 'recent_days' });
     }
   }
 
@@ -1335,10 +1344,15 @@ async function fetchSerperShopping(params: {
   page?: number;
   num?: number;
   strictExact?: boolean;
+  bypassFreshCache?: boolean;
 }): Promise<{ items: SerperShoppingItem[]; usedUsdPricing?: boolean }> {
   const cacheKey = `${params.gl}:${params.hl}:${params.page ?? 1}:${params.num ?? 20}:${params.strictExact ? 's' : 'f'}:${params.q.toLowerCase()}`;
   const cached = serperShoppingCache.get(cacheKey);
-  if (cached && Date.now() - cached.cachedAt < SERPER_CACHE_FRESH_MS) {
+  if (
+    !params.bypassFreshCache &&
+    cached &&
+    Date.now() - cached.cachedAt < SERPER_CACHE_FRESH_MS
+  ) {
     return { items: cached.items, usedUsdPricing: cached.usedUsdPricing };
   }
 
@@ -1348,7 +1362,10 @@ async function fetchSerperShopping(params: {
     apiKey === 'MY_SERPER_API_KEY' ||
     Date.now() < serperCooldownUntil
   ) {
-    const fb = await fetchLiveRetailFallback(params);
+    const fb = await fetchLiveRetailFallback({
+      ...params,
+      liveRefresh: params.bypassFreshCache,
+    });
     if (fb.items.length > 0) {
       serperShoppingCache.set(cacheKey, {
         items: fb.items,
@@ -1449,18 +1466,21 @@ async function fetchSingleQueryGrouped(params: {
   num?: number;
   maxOffers?: number;
   omitDelivery?: boolean;
-  strictExact?: boolean;
+  forceGlobalFallback?: boolean;
+  bypassFreshCache?: boolean;
 }): Promise<ProductResult[]> {
   let result = await fetchSerperShopping({
     q: params.q,
     gl: params.gl,
     hl: params.hl,
     page: params.serperPage,
-    num: params.num ?? 20,
-    strictExact: params.strictExact,
+    num: params.num ?? 24,
+    strictExact: false,
+    bypassFreshCache: params.bypassFreshCache,
   });
   let effectiveGl = params.gl;
-  let usedGlobalFallback = Boolean(result.usedUsdPricing);
+  let usedGlobalFallback =
+    Boolean(params.forceGlobalFallback) || Boolean(result.usedUsdPricing);
 
   if (result.items.length === 0 && params.gl !== 'us') {
     result = await fetchSerperShopping({
@@ -1468,21 +1488,16 @@ async function fetchSingleQueryGrouped(params: {
       gl: 'us',
       hl: 'en',
       page: params.serperPage,
-      num: params.num ?? 20,
-      strictExact: params.strictExact,
+      num: params.num ?? 24,
+      strictExact: false,
+      bypassFreshCache: params.bypassFreshCache,
     });
     effectiveGl = 'us';
     usedGlobalFallback = true;
   }
 
-  const filteredItems = params.strictExact
-    ? result.items.filter((item) =>
-        strictMatchesSearchQuery(sanitizePlainText(item.title, 200), params.q)
-      )
-    : result.items;
-
   return groupSerperShoppingItems({
-    items: filteredItems,
+    items: result.items,
     countryCode: params.countryCode,
     gl: effectiveGl,
     convertUsdToLocal: usedGlobalFallback,
@@ -1495,34 +1510,16 @@ async function fetchSingleQueryGrouped(params: {
 }
 
 function interleaveProductLists(lists: ProductResult[][]): ProductResult[] {
-  const result: ProductResult[] = [];
-  const seenKeys = new Set<string>();
+  const interleaved: ProductResult[] = [];
   const maxLen = Math.max(0, ...lists.map((l) => l.length));
 
   for (let i = 0; i < maxLen; i++) {
     for (const list of lists) {
       const item = list[i];
-      if (!item) continue;
-      const idKey = `id:${item.id}`;
-      const titleKey = `t:${item.title.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 48)}`;
-      const imgKey = item.imageUrl ? `i:${item.imageUrl.trim().toLowerCase()}` : '';
-      const linkKey = item.offers[0]?.url ? `u:${item.offers[0].url.trim().toLowerCase()}` : '';
-      if (
-        seenKeys.has(idKey) ||
-        seenKeys.has(titleKey) ||
-        (imgKey && seenKeys.has(imgKey)) ||
-        (linkKey && seenKeys.has(linkKey))
-      ) {
-        continue;
-      }
-      seenKeys.add(idKey);
-      seenKeys.add(titleKey);
-      if (imgKey) seenKeys.add(imgKey);
-      if (linkKey) seenKeys.add(linkKey);
-      result.push(item);
+      if (item) interleaved.push(item);
     }
   }
-  return result;
+  return dedupeProductList(interleaved);
 }
 
 interface PreferenceProfileInput {
@@ -1541,6 +1538,195 @@ const PREMIUM_CATEGORY_QUERIES: Partial<Record<CategoryId, string>> = {
   sports: 'Garmin Forerunner Yonex pro equipment',
 };
 
+const RELATED_CATEGORY_CLUSTERS: Array<{ pattern: RegExp; queries: string[] }> = [
+  {
+    pattern: /\b(iphone|samsung\s*galaxy|pixel|redmi|xiaomi|oneplus|oppo|vivo|realme|smartphone|mobile\s*phone|android\s*phone)\b/i,
+    queries: [
+      'unlocked smartphone 5G',
+      'Samsung Galaxy smartphone',
+      'Apple iPhone smartphone',
+      'Google Pixel smartphone',
+      'Xiaomi Redmi smartphone',
+      'OnePlus 5G smartphone',
+    ],
+  },
+  {
+    pattern: /\b(macbook|laptop|notebook|thinkpad|ideapad|vivobook|chromebook|ultrabook|xps|pavilion|gaming\s*laptop)\b/i,
+    queries: [
+      'Apple MacBook laptop',
+      'Dell XPS laptop',
+      'HP Pavilion laptop',
+      'Lenovo ThinkPad laptop',
+      'Asus VivoBook laptop',
+      'Acer gaming laptop',
+    ],
+  },
+  {
+    pattern: /\b(airpods|earbuds|earphones|headphones|headset|buds|tws|sony\s*wh|bose)\b/i,
+    queries: [
+      'wireless noise cancelling headphones',
+      'Bluetooth wireless earbuds',
+      'Apple AirPods wireless earbuds',
+      'Sony wireless headphones',
+      'JBL wireless earbuds',
+      'Samsung Galaxy Buds',
+    ],
+  },
+  {
+    pattern: /\b(watch|smartwatch|g-shock|rolex|seiko|tissot|casio|garmin|apple\s*watch)\b/i,
+    queries: [
+      'smartwatch fitness tracker',
+      'Apple Watch smartwatch',
+      'Samsung Galaxy Watch',
+      'Casio G-Shock watch',
+      'Garmin sports watch',
+      'chronograph wristwatch',
+    ],
+  },
+  {
+    pattern: /\b(shoes|sneakers|running\s*shoes|trainers|boots|footwear|nike|adidas|puma|new\s*balance|asics|jordan)\b/i,
+    queries: [
+      'Nike running shoes sneakers',
+      'Adidas Ultraboost sneakers',
+      'New Balance running shoes',
+      'Puma athletic sneakers',
+      'ASICS running shoes',
+      'mens womens casual sneakers',
+    ],
+  },
+  {
+    pattern: /\b(ipad|tablet|galaxy\s*tab|kindle|e-reader)\b/i,
+    queries: [
+      'Apple iPad tablet',
+      'Samsung Galaxy Tab tablet',
+      'Lenovo Android tablet',
+      'Xiaomi Pad tablet',
+      'digital drawing tablet',
+    ],
+  },
+  {
+    pattern: /\b(keyboard|mouse|gaming|ps5|playstation|xbox|nintendo|controller|monitor|gpu)\b/i,
+    queries: [
+      'mechanical gaming keyboard',
+      'wireless gaming mouse',
+      'gaming monitor 144Hz',
+      'gaming headset controller',
+      'PlayStation Nintendo gaming console',
+    ],
+  },
+  {
+    pattern: /\b(speaker|soundbar|bluetooth\s*speaker|jbl|sonos|marshall)\b/i,
+    queries: [
+      'JBL bluetooth speaker',
+      'portable wireless speaker',
+      'home theater soundbar',
+      'Marshall bluetooth speaker',
+      'Bose portable speaker',
+    ],
+  },
+  {
+    pattern: /\b(camera|dslr|mirrorless|gopro|canon|nikon|sony\s*alpha|webcam)\b/i,
+    queries: [
+      'Canon digital mirrorless camera',
+      'Sony vlogging camera',
+      'GoPro action camera',
+      'Nikon DSLR camera',
+      '4K digital camera',
+    ],
+  },
+  {
+    pattern: /\b(tv|television|oled|qled|smart\s*tv|projector)\b/i,
+    queries: [
+      '4K smart LED TV',
+      'Samsung QLED smart TV',
+      'LG OLED smart TV',
+      'portable smart projector',
+      'Sony Bravia 4K TV',
+    ],
+  },
+  {
+    pattern: /\b(air\s*fryer|coffee|espresso|blender|vacuum|microwave|kettle|toaster|purifier|kitchen)\b/i,
+    queries: [
+      'digital air fryer kitchen',
+      'espresso coffee machine',
+      'cordless vacuum cleaner',
+      'kitchen counter blender',
+      'smart air purifier',
+    ],
+  },
+  {
+    pattern: /\b(bag|backpack|jacket|hoodie|sunglasses|perfume|cologne|shirt|jeans|wallet)\b/i,
+    queries: [
+      'travel laptop backpack',
+      'Ray-Ban polarized sunglasses',
+      'designer eau de parfum',
+      'leather everyday wallet',
+      'outdoor casual jacket',
+    ],
+  },
+];
+
+function buildRelatedSearchQueries(
+  cleanQuery: string,
+  page: number,
+  lite: boolean
+): { queries: string[]; serperPage: number } {
+  const words = cleanQuery
+    .replace(/[^\p{L}\p{N}\s-]/gu, ' ')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  const coreNoun =
+    words.length >= 2
+      ? words.slice(-2).join(' ')
+      : words[0] || cleanQuery;
+  const leadBrand = words[0] || cleanQuery;
+
+  const pool: string[] = [
+    cleanQuery,
+    `${cleanQuery} deals`,
+    `best ${cleanQuery}`,
+    `${cleanQuery} pro`,
+    `popular ${coreNoun}`,
+    `top rated ${coreNoun}`,
+    `${leadBrand} ${coreNoun}`,
+  ];
+
+  for (const cluster of RELATED_CATEGORY_CLUSTERS) {
+    if (cluster.pattern.test(cleanQuery)) {
+      for (const q of cluster.queries) {
+        if (!pool.some((existing) => existing.toLowerCase() === q.toLowerCase())) {
+          pool.push(q);
+        }
+      }
+      break;
+    }
+  }
+
+  // Ensure enough variety even for uncommon queries
+  if (pool.length < 9) {
+    pool.push(`${coreNoun} online store`, `${coreNoun} new edition`, `${cleanQuery} sale`);
+  }
+
+  const perPage = lite ? 2 : 3;
+  const cycleLength = Math.max(1, Math.ceil(pool.length / perPage));
+  const serperPage = Math.floor((page - 1) / cycleLength) + 1;
+
+  const selected: string[] = [];
+  if (page === 1) {
+    selected.push(cleanQuery);
+  }
+  const startIdx = ((page - 1) * perPage) % pool.length;
+  for (let offset = 0; selected.length < perPage && offset < pool.length; offset++) {
+    const candidate = pool[(startIdx + offset) % pool.length];
+    if (!selected.some((s) => s.toLowerCase() === candidate.toLowerCase())) {
+      selected.push(candidate);
+    }
+  }
+
+  return { queries: selected, serperPage };
+}
+
 async function performSerperComparison(params: {
   query: string;
   countryCode: string;
@@ -1548,6 +1734,7 @@ async function performSerperComparison(params: {
   language?: string;
   page?: number;
   lite?: boolean;
+  liveRefresh?: boolean;
   preferenceProfile?: PreferenceProfileInput;
 }): Promise<SearchResponse> {
   const country = getCountryByCode(params.countryCode);
@@ -1557,40 +1744,92 @@ async function performSerperComparison(params: {
   const hl = (params.language || 'en').toLowerCase();
   const page = Math.max(1, Math.floor(params.page ?? 1));
   const lite = Boolean(params.lite);
-  const maxOffers = lite ? 3 : 6;
+  const liveRefresh = Boolean(params.liveRefresh);
+  const maxOffers = 8;
   const pref = params.preferenceProfile;
 
-  // Case 1: Custom search query entered by user -> STRICT exact-match only (zero unrelated fallback items)
+  // Case 1: Custom search query -> matching + closely related same-category multi-store products with unlimited scroll
   if (cleanQuery) {
-    const rawMatched = await fetchSingleQueryGrouped({
-      q: cleanQuery,
-      countryCode: country.code,
-      gl,
-      hl,
-      serperPage: page,
-      logicalPage: page,
-      batchIndex: 0,
-      maxGroups: lite ? 10 : 18,
-      num: lite ? 16 : 24,
-      maxOffers,
-      omitDelivery: lite,
-      strictExact: true,
-    });
+    const { queries: relatedQueries, serperPage } = buildRelatedSearchQueries(
+      cleanQuery,
+      page,
+      lite
+    );
 
-    const filteredStrict = rawMatched.filter((p) =>
-      strictMatchesSearchQuery(p.title, cleanQuery)
+    const settled = await Promise.allSettled(
+      relatedQueries.map((subQ, i) =>
+        fetchSingleQueryGrouped({
+          q: subQ,
+          countryCode: country.code,
+          gl,
+          hl,
+          serperPage,
+          logicalPage: page,
+          batchIndex: i,
+          maxGroups: lite ? 14 : 24,
+          num: lite ? 24 : 36,
+          maxOffers,
+          omitDelivery: lite,
+          bypassFreshCache: liveRefresh && i === 0,
+        })
+      )
     );
-    const rankedStrict = rankAndFilterComparisonFeed(filteredStrict, true).sort(
-      (a, b) => {
-        const aMulti = a.offers.length >= 2 ? 1 : 0;
-        const bMulti = b.offers.length >= 2 ? 1 : 0;
-        if (bMulti !== aMulti) return bMulti - aMulti;
-        return (
-          scoreStrictSearchMatch(b.title, cleanQuery) -
-          scoreStrictSearchMatch(a.title, cleanQuery)
-        );
+
+    const lists: ProductResult[][] = [];
+    let firstError: unknown = null;
+    for (const entry of settled) {
+      if (entry.status === 'fulfilled') {
+        lists.push(entry.value);
+      } else if (!firstError) {
+        firstError = entry.reason;
       }
-    );
+    }
+
+    let merged = interleaveProductLists(lists);
+    let multiStoreResults = rankAndFilterComparisonFeed(merged);
+
+    // If local marketplace returned mostly single-store items, supplement with global multi-store offers in local currency
+    if (multiStoreResults.length < 6 && gl !== 'us') {
+      const globalLists = await Promise.allSettled(
+        relatedQueries.slice(0, 2).map((subQ, i) =>
+          fetchSingleQueryGrouped({
+            q: subQ,
+            countryCode: country.code,
+            gl: 'us',
+            hl: 'en',
+            serperPage,
+            logicalPage: page,
+            batchIndex: 100 + i,
+            maxGroups: lite ? 14 : 24,
+            num: lite ? 24 : 36,
+            maxOffers,
+            omitDelivery: lite,
+            forceGlobalFallback: true,
+          })
+        )
+      );
+      const extraLists: ProductResult[][] = [merged];
+      for (const entry of globalLists) {
+        if (entry.status === 'fulfilled') {
+          extraLists.push(entry.value);
+        }
+      }
+      merged = interleaveProductLists(extraLists);
+      multiStoreResults = rankAndFilterComparisonFeed(merged);
+    }
+
+    if (multiStoreResults.length === 0 && firstError) {
+      throw firstError;
+    }
+
+    multiStoreResults.sort((a, b) => {
+      const scoreB =
+        scoreRelatedSearchMatch(b.title, cleanQuery) + Math.min(20, b.offers.length * 4);
+      const scoreA =
+        scoreRelatedSearchMatch(a.title, cleanQuery) + Math.min(20, a.offers.length * 4);
+      if (scoreB !== scoreA) return scoreB - scoreA;
+      return b.rating - a.rating;
+    });
 
     return {
       query: cleanQuery,
@@ -1598,8 +1837,8 @@ async function performSerperComparison(params: {
       countryName: country.name,
       currency: country.currency,
       page,
-      hasMore: rankedStrict.length >= (lite ? 4 : 8),
-      products: rankedStrict,
+      hasMore: multiStoreResults.length > 0 && page < 25,
+      products: multiStoreResults,
       fetchedAt: new Date().toISOString(),
     };
   }
@@ -1654,10 +1893,11 @@ async function performSerperComparison(params: {
           serperPage,
           logicalPage: page,
           batchIndex: i,
-          maxGroups: lite ? 5 : 8,
-          num: lite ? 12 : 20,
+          maxGroups: lite ? 10 : 16,
+          num: lite ? 20 : 32,
           maxOffers,
           omitDelivery: lite,
+          bypassFreshCache: liveRefresh && i < 2,
         })
       )
     );
@@ -1672,7 +1912,38 @@ async function performSerperComparison(params: {
       }
     }
 
-    const mixedProducts = rankAndFilterComparisonFeed(interleaveProductLists(lists));
+    let mergedHome = interleaveProductLists(lists);
+    let mixedProducts = rankAndFilterComparisonFeed(mergedHome);
+
+    if (mixedProducts.length < 6 && gl !== 'us') {
+      const globalHome = await Promise.allSettled(
+        subQueries.slice(0, 2).map((subQ, i) =>
+          fetchSingleQueryGrouped({
+            q: subQ,
+            countryCode: country.code,
+            gl: 'us',
+            hl: 'en',
+            serperPage,
+            logicalPage: page,
+            batchIndex: 100 + i,
+            maxGroups: lite ? 10 : 16,
+            num: lite ? 20 : 32,
+            maxOffers,
+            omitDelivery: lite,
+            forceGlobalFallback: true,
+          })
+        )
+      );
+      const extraLists: ProductResult[][] = [mergedHome];
+      for (const entry of globalHome) {
+        if (entry.status === 'fulfilled') {
+          extraLists.push(entry.value);
+        }
+      }
+      mergedHome = interleaveProductLists(extraLists);
+      mixedProducts = rankAndFilterComparisonFeed(mergedHome);
+    }
+
     if (mixedProducts.length === 0 && firstError) {
       throw firstError;
     }
@@ -1683,7 +1954,7 @@ async function performSerperComparison(params: {
       countryName: country.name,
       currency: country.currency,
       page,
-      hasMore: true,
+      hasMore: mixedProducts.length > 0 && page < 25,
       products: mixedProducts,
       fetchedAt: new Date().toISOString(),
     };
@@ -1691,38 +1962,32 @@ async function performSerperComparison(params: {
 
   // Case 3: Specific category feed -> rotate through category sub-queries & advance Serper page
   const pool = CATEGORY_QUERY_POOLS[category] ?? CATEGORY_QUERY_POOLS.smartphones;
-  const q1 = pool[(page - 1) % pool.length];
-  const q2 = pool[page % pool.length];
+  const catSubQueries = lite
+    ? [pool[(page - 1) % pool.length], pool[page % pool.length]]
+    : [
+        pool[(page - 1) % pool.length],
+        pool[page % pool.length],
+        pool[(page + 1) % pool.length],
+      ];
   const serperPage = Math.floor((page - 1) / pool.length) + 1;
 
-  const settled = await Promise.allSettled([
-    fetchSingleQueryGrouped({
-      q: q1,
-      countryCode: country.code,
-      gl,
-      hl,
-      serperPage,
-      logicalPage: page,
-      batchIndex: 0,
-      maxGroups: lite ? 7 : 12,
-      num: lite ? 12 : 20,
-      maxOffers,
-      omitDelivery: lite,
-    }),
-    fetchSingleQueryGrouped({
-      q: q2,
-      countryCode: country.code,
-      gl,
-      hl,
-      serperPage,
-      logicalPage: page,
-      batchIndex: 1,
-      maxGroups: lite ? 7 : 12,
-      num: lite ? 12 : 20,
-      maxOffers,
-      omitDelivery: lite,
-    }),
-  ]);
+  const settled = await Promise.allSettled(
+    catSubQueries.map((subQ, idx) =>
+      fetchSingleQueryGrouped({
+        q: subQ,
+        countryCode: country.code,
+        gl,
+        hl,
+        serperPage,
+        logicalPage: page,
+        batchIndex: idx,
+        maxGroups: lite ? 12 : 16,
+        num: lite ? 20 : 32,
+        maxOffers,
+        omitDelivery: lite,
+      })
+    )
+  );
 
   const lists: ProductResult[][] = [];
   let firstError: unknown = null;
@@ -1734,18 +1999,49 @@ async function performSerperComparison(params: {
     }
   }
 
-  const products = rankAndFilterComparisonFeed(interleaveProductLists(lists));
+  let mergedCat = interleaveProductLists(lists);
+  let products = rankAndFilterComparisonFeed(mergedCat);
+
+  if (products.length < 6 && gl !== 'us') {
+    const globalCat = await Promise.allSettled(
+      catSubQueries.slice(0, 2).map((subQ, idx) =>
+        fetchSingleQueryGrouped({
+          q: subQ,
+          countryCode: country.code,
+          gl: 'us',
+          hl: 'en',
+          serperPage,
+          logicalPage: page,
+          batchIndex: 100 + idx,
+          maxGroups: lite ? 12 : 16,
+          num: lite ? 20 : 32,
+          maxOffers,
+          omitDelivery: lite,
+          forceGlobalFallback: true,
+        })
+      )
+    );
+    const extraLists: ProductResult[][] = [mergedCat];
+    for (const entry of globalCat) {
+      if (entry.status === 'fulfilled') {
+        extraLists.push(entry.value);
+      }
+    }
+    mergedCat = interleaveProductLists(extraLists);
+    products = rankAndFilterComparisonFeed(mergedCat);
+  }
+
   if (products.length === 0 && firstError) {
     throw firstError;
   }
 
   return {
-    query: `${q1} · ${q2}`,
+    query: catSubQueries.slice(0, 2).join(' · '),
     countryCode: country.code,
     countryName: country.name,
     currency: country.currency,
     page,
-    hasMore: products.length > 0,
+    hasMore: products.length > 0 && page < 25,
     products,
     fetchedAt: new Date().toISOString(),
   };
@@ -2466,8 +2762,10 @@ async function startServer() {
         language,
         page,
         lite,
+        liveRefresh,
         targetCurrency,
         preferenceProfile,
+        excludeKeys,
       } = req.body ?? {};
       const safeCountry =
         typeof countryCode === 'string' && countryCode.trim()
@@ -2503,6 +2801,7 @@ async function startServer() {
         language: typeof language === 'string' ? language : 'en',
         page: safePage,
         lite: Boolean(lite),
+        liveRefresh: Boolean(liveRefresh),
         preferenceProfile:
           preferenceProfile && typeof preferenceProfile === 'object'
             ? (preferenceProfile as PreferenceProfileInput)
@@ -2535,20 +2834,36 @@ async function startServer() {
             };
           });
           const best = convertedOffers[0];
-          return {
-            ...prod,
-            bestPrice: best ? best.price : prod.bestPrice * ratio,
-            formattedBestPrice: best
-              ? best.formattedPrice
-              : formatLocalPrice(
-                  prod.bestPrice * ratio,
-                  targetMeta.currency,
-                  targetMeta.symbol
-                ),
-            offers: convertedOffers,
-          };
+          return enrichProductStoreComparisons(
+            {
+              ...prod,
+              bestPrice: best ? best.price : prod.bestPrice * ratio,
+              formattedBestPrice: best
+                ? best.formattedPrice
+                : formatLocalPrice(
+                    prod.bestPrice * ratio,
+                    targetMeta.currency,
+                    targetMeta.symbol
+                  ),
+              offers: convertedOffers,
+            },
+            {
+              currency: targetMeta.currency,
+              currencySymbol: targetMeta.symbol,
+            }
+          );
         });
       }
+
+      const clientExcludeSet = new Set<string>();
+      if (Array.isArray(excludeKeys)) {
+        for (const rawKey of excludeKeys.slice(0, 500)) {
+          if (typeof rawKey === 'string' && rawKey.trim()) {
+            clientExcludeSet.add(rawKey.trim().slice(0, 140));
+          }
+        }
+      }
+      data.products = dedupeProductList(data.products, clientExcludeSet);
 
       res.json(data);
     } catch (err: unknown) {

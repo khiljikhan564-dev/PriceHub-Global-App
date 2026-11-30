@@ -38,7 +38,7 @@ export const SavedItemsDrawer: React.FC<SavedItemsDrawerProps> = ({
       >
         <div className="px-5 py-4 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <Star className="w-5 h-5 fill-amber-400 text-amber-500" />
+            <Star className="w-5 h-5 fill-[#FACC15] text-[#CA8A04]" />
             <h2 className="font-display text-lg font-bold text-zinc-900 dark:text-zinc-50">
               {t.savedItemsLabel} ({savedItems.length})
             </h2>
@@ -88,7 +88,7 @@ export const SavedItemsDrawer: React.FC<SavedItemsDrawerProps> = ({
                     {product.title}
                   </h3>
                   <div className="flex items-baseline gap-2">
-                    <span className="font-mono text-sm font-bold text-emerald-700 dark:text-emerald-400">
+                    <span className="font-mono text-sm font-bold text-zinc-950 dark:text-white">
                       {product.formattedBestPrice}
                     </span>
                     <span className="text-[11px] text-zinc-500 dark:text-zinc-400 truncate">
@@ -103,7 +103,7 @@ export const SavedItemsDrawer: React.FC<SavedItemsDrawerProps> = ({
                         onClose();
                         onOrderItem(product);
                       }}
-                      className="flex-1 py-1.5 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition-colors cursor-pointer"
+                      className="btn-amazon-orange flex-1 py-1.5 px-3 rounded-lg text-xs font-bold transition-all cursor-pointer"
                     >
                       {t.orderNow}
                     </button>
@@ -112,7 +112,7 @@ export const SavedItemsDrawer: React.FC<SavedItemsDrawerProps> = ({
                       onClick={() => onRemoveItem(product)}
                       aria-label={t.removeLabel}
                       title={t.removeLabel}
-                      className="p-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 text-zinc-500 hover:text-rose-600 hover:border-rose-300 dark:hover:text-rose-400 transition-colors cursor-pointer"
+                      className="p-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 text-zinc-500 hover:text-zinc-900 hover:border-zinc-400 dark:hover:text-zinc-100 transition-colors cursor-pointer"
                     >
                       <Trash2 className="w-4 h-4" />
                     </button>

@@ -212,3 +212,36 @@ export function scoreStrictSearchMatch(title: string, query: string): number {
   score -= Math.min(15, Math.floor(normalizedTitle.length / 15));
   return score;
 }
+
+export function scoreRelatedSearchMatch(title: string, query: string): number {
+  const cleanQuery = query.trim().toLowerCase();
+  if (!cleanQuery) return 0;
+
+  let score = scoreStrictSearchMatch(title, cleanQuery);
+
+  const normalizedTitle = title
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s]+/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const titleWords = normalizedTitle.split(/\s+/).filter(Boolean);
+  const queryTokens = extractStrictQueryTokens(cleanQuery);
+
+  if (queryTokens.length > 0) {
+    let matchedCount = 0;
+    for (const tok of queryTokens) {
+      if (titleContainsToken(normalizedTitle, titleWords, tok)) {
+        matchedCount += 1;
+      }
+    }
+    const matchRatio = matchedCount / queryTokens.length;
+    if (matchedCount === queryTokens.length) {
+      score += 120;
+    } else if (matchedCount > 0) {
+      score += Math.round(matchRatio * 65);
+    }
+  }
+
+  return score;
+}
+

@@ -352,13 +352,13 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
       aria-label="Checkout"
     >
       <div className="w-full max-w-xl rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 shadow-2xl overflow-hidden my-auto">
-        <div className="px-5 py-4 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between">
+        <div className="bg-[#131921] text-white px-5 py-4 border-b border-[#232F3E] flex items-center justify-between">
           <div>
-            <h2 className="font-display text-lg font-bold text-zinc-900 dark:text-zinc-50">
+            <h2 className="font-display text-lg font-bold text-white">
               {confirmedOrder ? 'Order Confirmed' : 'Express Checkout'}
             </h2>
             {!confirmedOrder && (
-              <p className="text-xs text-zinc-500 dark:text-zinc-400">
+              <p className="text-xs text-zinc-300">
                 Step {step} of 3 ·{' '}
                 {step === 1
                   ? 'Store & Quantity'
@@ -372,7 +372,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Close checkout"
-            className="p-1.5 rounded-lg text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer"
+            className="p-1.5 rounded-lg text-zinc-300 hover:text-white hover:bg-[#232F3E] cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
@@ -385,7 +385,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                 key={s}
                 className={`h-1.5 rounded-full transition-colors ${
                   s <= step
-                    ? 'bg-red-600'
+                    ? 'bar-amazon-orange'
                     : 'bg-zinc-200 dark:bg-zinc-800'
                 }`}
               />
@@ -403,12 +403,12 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
 
           {confirmedOrder ? (
             <div className="py-4 text-center space-y-4">
-              <div className="w-14 h-14 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 flex items-center justify-center mx-auto">
-                <CheckCircle2 className="w-8 h-8" />
+              <div className="badge-amazon-amber w-14 h-14 rounded-full flex items-center justify-center mx-auto">
+                <CheckCircle2 className="w-8 h-8 text-[#0F1111]" />
               </div>
 
               <div>
-                <p className="text-xs font-semibold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
+                <p className="text-xs font-semibold uppercase tracking-wider text-zinc-700 dark:text-zinc-300">
                   Order Placed Successfully
                 </p>
                 <p className="mt-1 font-mono text-2xl font-bold text-zinc-950 dark:text-white">
@@ -449,7 +449,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                   <span className="font-semibold text-zinc-900 dark:text-zinc-100">
                     Total
                   </span>
-                  <span className="font-mono font-bold text-red-600 dark:text-red-400">
+                  <span className="font-mono font-bold text-zinc-950 dark:text-white">
                     {confirmedOrder.formattedTotal}
                   </span>
                 </div>
@@ -462,7 +462,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                     onClose();
                     onViewOrders();
                   }}
-                  className="flex-1 py-2.5 px-4 rounded-xl bg-[#DC4B57] hover:bg-[#C93B47] text-white text-sm font-semibold transition-colors cursor-pointer"
+                  className="btn-amazon-orange flex-1 py-2.5 px-4 rounded-xl text-sm font-bold transition-all cursor-pointer"
                 >
                   Track in My Orders
                 </button>
@@ -494,7 +494,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                   <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100 line-clamp-2">
                     {product.title}
                   </h3>
-                  <p className="font-mono text-base font-bold text-red-600 dark:text-red-400">
+                  <p className="font-mono text-base font-bold text-zinc-950 dark:text-white">
                     {activeOffer.formattedPrice}
                   </p>
                 </div>
@@ -512,24 +512,33 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                         key={`${offer.storeName}-${idx}`}
                         type="button"
                         onClick={() => setSelectedOfferIndex(idx)}
-                        className={`px-3.5 py-2.5 rounded-xl border flex items-center justify-between gap-2 text-start transition-colors cursor-pointer ${
+                        className={`px-3.5 py-2.5 rounded-xl flex items-center justify-between gap-2 text-start transition-all cursor-pointer ${
                           selected
-                            ? 'border-red-600 bg-red-50 dark:bg-red-950/40'
-                            : 'border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 hover:bg-zinc-50 dark:hover:bg-zinc-800'
+                            ? 'btn-amazon-yellow'
+                            : 'border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 hover:bg-zinc-50 dark:hover:bg-zinc-800'
                         }`}
                       >
                         <div className="flex items-center gap-2.5 min-w-0">
-                          <span
-                            className="w-6 h-6 rounded flex items-center justify-center text-[10px] font-bold text-white shrink-0"
-                            style={{ backgroundColor: offer.storeColor }}
-                          >
+                          <span className="bg-[#232F3E] text-white w-6 h-6 rounded flex items-center justify-center text-[10px] font-bold shrink-0">
                             {offer.storeShortCode}
                           </span>
-                          <span className="text-xs sm:text-sm font-semibold text-zinc-900 dark:text-zinc-100 truncate">
+                          <span
+                            className={`text-xs sm:text-sm font-semibold truncate ${
+                              selected
+                                ? 'text-[#0F1111]'
+                                : 'text-zinc-900 dark:text-zinc-100'
+                            }`}
+                          >
                             {offer.storeName}
                           </span>
                         </div>
-                        <span className="font-mono text-xs sm:text-sm font-bold text-red-600 dark:text-red-400 shrink-0">
+                        <span
+                          className={`font-mono text-xs sm:text-sm font-bold shrink-0 ${
+                            selected
+                              ? 'text-[#0F1111]'
+                              : 'text-zinc-950 dark:text-white'
+                          }`}
+                        >
                           {offer.formattedPrice}
                         </span>
                       </button>
@@ -577,7 +586,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                 <button
                   type="button"
                   onClick={() => setStep(2)}
-                  className="px-5 py-2.5 rounded-xl bg-[#DC4B57] hover:bg-[#C93B47] text-white text-sm font-semibold transition-colors cursor-pointer"
+                  className="btn-amazon-orange px-5 py-2.5 rounded-xl text-sm font-bold transition-all cursor-pointer"
                 >
                   Continue to Shipping
                 </button>
@@ -585,7 +594,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
             </>
           ) : step === 2 ? (
             <form onSubmit={handleNextToPayment} className="space-y-3.5">
-              <div className="flex items-center justify-between text-xs font-semibold text-red-600 dark:text-red-400">
+              <div className="flex items-center justify-between text-xs font-semibold text-zinc-800 dark:text-zinc-200">
                 <span className="flex items-center gap-2">
                   <Truck className="w-4 h-4" />
                   <span>Shipping &amp; Delivery Details</span>
@@ -605,7 +614,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                   value={fullName}
                   onChange={(e) => setFullName(e.target.value)}
                   placeholder="Enter recipient full name"
-                  className="w-full h-10 px-3 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-sm focus:outline-none focus:border-red-600"
+                  className="w-full h-10 px-3 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-sm focus:outline-none focus:border-zinc-800"
                 />
               </div>
 
@@ -620,7 +629,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                     value={phoneCountryCode}
                     onChange={(e) => setPhoneCountryCode(e.target.value)}
                     aria-label="Country code"
-                    className="w-20 h-10 px-2.5 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-stone-50 dark:bg-zinc-950 font-mono text-sm text-center focus:outline-none focus:border-red-600"
+                    className="w-20 h-10 px-2.5 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-stone-50 dark:bg-zinc-950 font-mono text-sm text-center focus:outline-none focus:border-zinc-800"
                   />
                   <input
                     type="tel"
@@ -628,7 +637,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                     value={phoneNumber}
                     onChange={(e) => setPhoneNumber(e.target.value)}
                     placeholder="300 1234567"
-                    className="flex-1 h-10 px-3 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-sm focus:outline-none focus:border-red-600"
+                    className="flex-1 h-10 px-3 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-sm focus:outline-none focus:border-zinc-800"
                   />
                 </div>
               </div>
@@ -643,7 +652,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                   value={streetAddress}
                   onChange={(e) => setStreetAddress(e.target.value)}
                   placeholder="House/Flat #, Street, Sector / Area"
-                  className="w-full h-10 px-3 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-sm focus:outline-none focus:border-red-600"
+                  className="w-full h-10 px-3 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-sm focus:outline-none focus:border-zinc-800"
                 />
               </div>
 
@@ -658,7 +667,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                     value={city}
                     onChange={(e) => setCity(e.target.value)}
                     placeholder="City"
-                    className="w-full h-10 px-3 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-sm focus:outline-none focus:border-red-600"
+                    className="w-full h-10 px-3 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-sm focus:outline-none focus:border-zinc-800"
                   />
                 </div>
                 <div>
@@ -671,7 +680,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                     value={postalCode}
                     onChange={(e) => setPostalCode(e.target.value)}
                     placeholder="Postal code"
-                    className="w-full h-10 px-3 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-sm focus:outline-none focus:border-red-600"
+                    className="w-full h-10 px-3 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-sm focus:outline-none focus:border-zinc-800"
                   />
                 </div>
               </div>
@@ -696,7 +705,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                 )}
                 <button
                   type="submit"
-                  className="px-5 py-2.5 rounded-xl bg-[#DC4B57] hover:bg-[#C93B47] text-white text-sm font-semibold transition-colors cursor-pointer"
+                  className="btn-amazon-orange px-5 py-2.5 rounded-xl text-sm font-bold transition-all cursor-pointer"
                 >
                   Continue to Payment
                 </button>
@@ -705,14 +714,8 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
           ) : (
             <>
               {/* Dynamic Store-Specific Payment Policy Notice */}
-              <div
-                className={`rounded-xl border px-3.5 py-2.5 flex items-start gap-2.5 text-xs ${
-                  storePaymentRule.category === 'international_prepaid'
-                    ? 'border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 text-amber-900 dark:text-amber-200'
-                    : 'border-emerald-200 dark:border-emerald-900/60 bg-emerald-50 dark:bg-emerald-950/30 text-emerald-900 dark:text-emerald-200'
-                }`}
-              >
-                <Info className="w-4 h-4 shrink-0 mt-0.5" />
+              <div className="rounded-xl border border-[#FF9900]/45 bg-[#FFF8EB] dark:bg-amber-950/20 text-[#0F1111] dark:text-amber-100 px-3.5 py-2.5 flex items-start gap-2.5 text-xs">
+                <Info className="w-4 h-4 shrink-0 mt-0.5 text-[#FF9900]" />
                 <div>
                   <p className="font-bold">{storePaymentRule.badgeLabel}</p>
                   <p className="mt-0.5 text-[11px] opacity-90">
@@ -734,25 +737,37 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                         key={opt.id}
                         type="button"
                         onClick={() => setPaymentMethod(opt.id)}
-                        className={`p-3 rounded-xl border text-start transition-colors cursor-pointer ${
+                        className={`p-3 rounded-xl text-start transition-all cursor-pointer ${
                           active
-                            ? 'border-red-600 bg-red-50 dark:bg-red-950/40'
-                            : 'border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 hover:bg-zinc-50 dark:hover:bg-zinc-800'
+                            ? 'btn-amazon-yellow'
+                            : 'border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 hover:bg-zinc-50 dark:hover:bg-zinc-800'
                         }`}
                       >
                         <div className="flex items-center gap-2">
                           <Icon
                             className={`w-4 h-4 shrink-0 ${
                               active
-                                ? 'text-red-600 dark:text-red-400'
+                                ? 'text-[#0F1111]'
                                 : 'text-zinc-500'
                             }`}
                           />
-                          <span className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
+                          <span
+                            className={`text-xs font-semibold ${
+                              active
+                                ? 'text-[#0F1111]'
+                                : 'text-zinc-900 dark:text-zinc-100'
+                            }`}
+                          >
                             {opt.label}
                           </span>
                         </div>
-                        <p className="mt-1 text-[11px] text-zinc-500 dark:text-zinc-400">
+                        <p
+                          className={`mt-1 text-[11px] ${
+                            active
+                              ? 'text-[#0F1111]/80'
+                              : 'text-zinc-500 dark:text-zinc-400'
+                          }`}
+                        >
                           {opt.sublabel}
                         </p>
                       </button>
@@ -792,7 +807,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                   <span className="font-bold text-zinc-900 dark:text-zinc-50">
                     Total
                   </span>
-                  <span className="font-mono font-bold text-red-600 dark:text-red-400">
+                  <span className="font-mono font-bold text-zinc-950 dark:text-white">
                     {formattedTotal}
                   </span>
                 </div>
@@ -811,7 +826,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                   type="button"
                   disabled={isSubmitting}
                   onClick={handleConfirmOrder}
-                  className="flex-1 py-2.5 px-5 rounded-xl bg-[#DC4B57] hover:bg-[#C93B47] text-white text-sm font-semibold transition-colors disabled:opacity-50 cursor-pointer"
+                  className="btn-amazon-orange flex-1 py-2.5 px-5 rounded-xl text-sm font-bold transition-all disabled:opacity-50 cursor-pointer"
                 >
                   {isSubmitting ? 'Confirming Order...' : 'Confirm Order'}
                 </button>

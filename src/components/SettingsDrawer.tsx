@@ -94,7 +94,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
               onClick={() => onChangeTab('account')}
               className={`py-2 px-3 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
                 activeTab === 'account'
-                  ? 'bg-white dark:bg-zinc-800 text-zinc-900 dark:text-white shadow-xs'
+                  ? 'btn-amazon-yellow font-bold'
                   : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-200'
               }`}
             >
@@ -106,7 +106,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
               onClick={() => onChangeTab('orders')}
               className={`py-2 px-3 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
                 activeTab === 'orders'
-                  ? 'bg-white dark:bg-zinc-800 text-zinc-900 dark:text-white shadow-xs'
+                  ? 'btn-amazon-yellow font-bold'
                   : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-200'
               }`}
             >
@@ -126,7 +126,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
               <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-stone-50 dark:bg-zinc-900 p-4 space-y-3">
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-10 h-10 rounded-full bg-emerald-600 text-white flex items-center justify-center font-display font-bold text-sm shrink-0 uppercase">
+                    <div className="bg-[#131921] text-[#FFD814] w-10 h-10 rounded-full flex items-center justify-center font-display font-bold text-sm shrink-0 uppercase">
                       {userEmail.slice(0, 2)}
                     </div>
                     <div className="min-w-0">
@@ -138,8 +138,8 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                       </p>
                     </div>
                   </div>
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400 text-[11px] font-semibold shrink-0">
-                    <ShieldCheck className="w-3 h-3" />
+                  <span className="badge-amazon-amber inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-bold shrink-0">
+                    <ShieldCheck className="w-3 h-3 text-[#0F1111]" />
                     {t.activeStatus}
                   </span>
                 </div>
@@ -150,10 +150,10 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                   className="w-full py-2 px-3 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-950 hover:bg-zinc-50 dark:hover:bg-zinc-800 text-xs font-semibold text-zinc-800 dark:text-zinc-100 flex items-center justify-between transition-colors cursor-pointer"
                 >
                   <span className="flex items-center gap-2">
-                    <Package className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                    <Package className="w-4 h-4 text-zinc-800 dark:text-zinc-200" />
                     <span>{t.myOrdersLabel}</span>
                   </span>
-                  <span className="font-mono text-emerald-700 dark:text-emerald-400">
+                  <span className="font-mono text-zinc-900 dark:text-zinc-100 font-bold">
                     {orders.length} →
                   </span>
                 </button>
@@ -162,7 +162,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
               {/* b) Language Switcher (Strictly 2 Languages: English + Local National Language) */}
               <div className="space-y-2.5">
                 <div className="flex items-center gap-2 text-xs font-semibold text-zinc-700 dark:text-zinc-300">
-                  <Globe className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                  <Globe className="w-4 h-4 text-zinc-800 dark:text-zinc-200" />
                   <span>{t.selectLanguage}</span>
                 </div>
                 <div className="grid grid-cols-2 gap-2.5">
@@ -173,16 +173,22 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                         key={langOption.code}
                         type="button"
                         onClick={() => onSelectLanguage(langOption.code)}
-                        className={`p-3 rounded-xl border text-start transition-colors cursor-pointer ${
+                        className={`p-3 rounded-xl text-start transition-all cursor-pointer ${
                           active
-                            ? 'border-emerald-600 bg-emerald-50 dark:bg-emerald-950/50 text-emerald-900 dark:text-emerald-200'
-                            : 'border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-zinc-800 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800'
+                            ? 'btn-amazon-yellow'
+                            : 'border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-zinc-800 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800'
                         }`}
                       >
                         <div className="text-sm font-semibold">
                           {langOption.nativeName}
                         </div>
-                        <div className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                        <div
+                          className={`text-[11px] ${
+                            active
+                              ? 'text-[#0F1111]/80'
+                              : 'text-zinc-500 dark:text-zinc-400'
+                          }`}
+                        >
                           {langOption.name}
                         </div>
                       </button>
@@ -216,11 +222,11 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                     className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-3.5 space-y-2.5"
                   >
                     <div className="flex items-center justify-between gap-2 border-b border-zinc-100 dark:border-zinc-800 pb-2">
-                      <span className="font-mono text-xs font-bold text-emerald-700 dark:text-emerald-400">
+                      <span className="font-mono text-xs font-bold text-zinc-900 dark:text-zinc-100">
                         {order.id}
                       </span>
-                      <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
-                        <CheckCircle2 className="w-3.5 h-3.5" />
+                      <span className="badge-amazon-amber inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-bold">
+                        <CheckCircle2 className="w-3.5 h-3.5 text-[#0F1111]" />
                         {order.status}
                       </span>
                     </div>
@@ -270,7 +276,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
           )}
         </div>
 
-        {/* Bottom Red Logout Button */}
+        {/* Bottom Amazon Amber Logout Button */}
         <div className="p-5 border-t border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950">
           <button
             type="button"
@@ -278,9 +284,9 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
               onClose();
               onLogout();
             }}
-            className="w-full py-2.5 px-4 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-sm font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
+            className="btn-amazon-yellow w-full py-2.5 px-4 rounded-xl text-sm font-bold flex items-center justify-center gap-2 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF9900]"
           >
-            <LogOut className="w-4 h-4" />
+            <LogOut className="w-4 h-4 text-[#0F1111]" />
             <span>{t.logout}</span>
           </button>
         </div>

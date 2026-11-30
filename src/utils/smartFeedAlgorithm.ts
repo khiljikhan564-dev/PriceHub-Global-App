@@ -369,11 +369,12 @@ export function rankSmartFeed(
   taste: UserTasteProfile,
   options?: { isDefaultHome?: boolean }
 ): ProductResult[] {
-  // Always strictly deduplicate by ID first
+  // Always strictly deduplicate by ID and enforce 100% Multi-Store products (offers.length >= 2)
   const seenIds = new Set<string>();
   const unique: ProductResult[] = [];
   for (const p of products) {
     if (!p.id || seenIds.has(p.id)) continue;
+    if (!Array.isArray(p.offers) || p.offers.length < 2) continue;
     seenIds.add(p.id);
     unique.push(p);
   }
@@ -396,12 +397,18 @@ export function rankSmartFeed(
   const scored = unique.map((product, originalIdx) => {
     let score = 0;
 
-    // 0. Prioritize Multi-Store Price Comparisons (2+ stores) over Single-Store Trending items
-    if (product.offers.length >= 2) {
-      score += 55 + Math.min(18, (product.offers.length - 1) * 6);
-    } else if (product.isTrending) {
-      score += 8;
+    // -1. Freshness priority: newly uploaded products (minutes/hours) rank at the top,
+    // followed seamlessly by recent 2-3 day popular items and full catalog fill
+    if (product.freshnessTier === 'new_minutes' || product.isNewListing) {
+      score += product.freshnessTier === 'new_minutes' ? 68 : 48;
+    } else if (product.freshnessTier === 'new_hours') {
+      score += 48;
+    } else if (product.freshnessTier === 'recent_days') {
+      score += 20;
     }
+
+    // 0. Richer Multi-Store Comparison Bonus (more stores = better comparison)
+    score += 80 + Math.min(18, (product.offers.length - 1) * 6);
 
     // 1. Trending, Flash Sales & Discount Value Score (0..32 pts)
     const offerPrices = product.offers.map((o) => o.price).filter((p) => p > 0);

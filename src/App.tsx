@@ -13,6 +13,7 @@ import {
   SavedView,
   SettingsView,
 } from './components/AlibabaTabViews';
+import { AppReviewModal } from './components/AppReviewModal';
 import { AuthGate, type AuthSession } from './components/AuthGate';
 import { BottomNav } from './components/BottomNav';
 import { CheckoutModal } from './components/CheckoutModal';
@@ -26,10 +27,7 @@ import { RewardsGiveawayView } from './components/RewardsGiveawayView';
 import { COUNTRIES, getCountryByCode } from './data/countries';
 import { LANGUAGES, TRANSLATIONS } from './data/translations';
 import { detectBrowserLocation, getDialCodeForCountry } from './utils/geoDetect';
-import {
-  scoreStrictSearchMatch,
-  strictMatchesSearchQuery,
-} from './utils/strictSearchMatch';
+import { scoreRelatedSearchMatch } from './utils/strictSearchMatch';
 import {
   buildFeedCacheKey,
   clearFeedCache,
@@ -65,6 +63,19 @@ import {
   localUpdateProfile,
   tryFetchJson,
 } from './utils/localAuthFallback';
+import {
+  canonicalProductTitleKey,
+  dedupeProductsWithKeys,
+  getProductDedupeKeys,
+} from './utils/productDedupe';
+import { enrichProductStoreComparisons } from './utils/storeComparisons';
+import {
+  computeAverageAppRating,
+  dismissAppReviewPrompt,
+  getAppReviewsState,
+  markAppInstalledForReview,
+  type AppReviewsStorageState,
+} from './utils/reviewsStore';
 import type {
   AlertPreferences,
   AppTab,
@@ -129,35 +140,6 @@ function writeStoredUserSession(next: AuthSession | null): void {
   }
 }
 
-function normalizeTitleKey(title: string): string {
-  return title.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 48);
-}
-
-function getProductDedupeKeys(product: ProductResult): string[] {
-  const keys: string[] = [];
-  if (product.id) {
-    keys.push(`id:${product.id}`);
-  }
-  const normTitle = normalizeTitleKey(product.title);
-  if (normTitle) {
-    keys.push(`t:${normTitle}`);
-  }
-  const normImg = (product.imageUrl || '').trim().toLowerCase();
-  if (normImg) {
-    keys.push(`i:${normImg}`);
-  }
-  for (const offer of product.offers) {
-    if (!offer.isEstimated && offer.url) {
-      const normUrl = offer.url.trim().toLowerCase();
-      if (normUrl) {
-        keys.push(`u:${normUrl}`);
-      }
-      break;
-    }
-  }
-  return keys;
-}
-
 export default function App() {
   const initialLocation = useMemo(() => detectBrowserLocation(), []);
 
@@ -184,6 +166,8 @@ export default function App() {
       hasCustomCurrency && desiredCurrency
         ? desiredCurrency
         : baseCountry.currency;
+    const matchedCurr =
+      COUNTRIES.find((c) => c.currency === effectiveCurr) ?? baseCountry;
     const key = buildFeedCacheKey({
       countryCode: initialLocation.countryCode,
       currency: effectiveCurr,
@@ -191,7 +175,14 @@ export default function App() {
       category: 'all',
       query: initialUrlQuery,
     });
-    return readCachedFeed(key);
+    const snap = readCachedFeed(key);
+    if (!snap) return null;
+    const enriched = dedupeProductsWithKeys(
+      snap.products
+        .map((p) => enrichProductStoreComparisons(p, matchedCurr))
+        .filter((p) => Array.isArray(p.offers) && p.offers.length >= 2)
+    ).unique;
+    return { ...snap, products: enriched };
   }, [initialLocation.countryCode, initialStoredSession, initialUrlQuery]);
 
   const [session, setSession] = useState<AuthSession | null>(initialStoredSession);
@@ -222,14 +213,23 @@ export default function App() {
   const [sortBy, setSortBy] = useState<SortOption | null>(null);
 
   const [products, setProducts] = useState<ProductResult[]>(
-    () => initialCacheSnapshot?.products ?? []
+    () =>
+      (initialCacheSnapshot?.products ?? []).filter(
+        (p) => Array.isArray(p.offers) && p.offers.length >= 2
+      )
   );
   const [page, setPage] = useState<number>(1);
   const [hasMore, setHasMore] = useState<boolean>(
     () => initialCacheSnapshot?.hasMore ?? true
   );
   const [isLoading, setIsLoading] = useState<boolean>(
-    () => !(initialCacheSnapshot && initialCacheSnapshot.products.length > 0)
+    () =>
+      !(
+        initialCacheSnapshot &&
+        initialCacheSnapshot.products.some(
+          (p) => Array.isArray(p.offers) && p.offers.length >= 2
+        )
+      )
   );
   const [isLoadingMore, setIsLoadingMore] = useState<boolean>(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -276,6 +276,15 @@ export default function App() {
     isCart: boolean;
   } | null>(null);
 
+  const [reviewVersion, setReviewVersion] = useState<number>(0);
+  const [appReviewsState, setAppReviewsState] = useState<AppReviewsStorageState>(
+    () => getAppReviewsState()
+  );
+  const [appReviewOpen, setAppReviewOpen] = useState<boolean>(false);
+  const [appReviewTrigger, setAppReviewTrigger] = useState<
+    'installed' | 'dwell' | 'manual'
+  >('manual');
+
   const isLiteMode = useSlowConnection();
   const [tasteProfile, setTasteProfile] = useState<UserTasteProfile>(() =>
     loadTasteProfile()
@@ -290,12 +299,20 @@ export default function App() {
   const appendAbortControllerRef = useRef<AbortController | null>(null);
   const loadMoreRef = useRef<HTMLDivElement | null>(null);
   const isFetchingMoreRef = useRef<boolean>(false);
+  const consecutiveEmptyAppendRef = useRef<number>(0);
   const seenProductKeysRef = useRef<Set<string>>(new Set());
+  const requestGenRef = useRef<number>(0);
+  const inFlightInitialSigRef = useRef<string | null>(null);
+  const productsRef = useRef<ProductResult[]>(products);
+  productsRef.current = products;
   const searchRateLimiterRef = useRef(new ClientRateLimiter(15, 60_000));
   const refreshRateLimiterRef = useRef(new ClientRateLimiter(10, 60_000));
   const pullDistanceRef = useRef<number>(0);
   const isPullRefreshingRef = useRef<boolean>(false);
   const touchStartYRef = useRef<number | null>(null);
+  const wheelPullAccumRef = useRef<number>(0);
+  const wheelPullResetTimerRef = useRef<number | null>(null);
+  const lastPullRefreshEndRef = useRef<number>(0);
 
   pullDistanceRef.current = pullDistance;
   isPullRefreshingRef.current = isPullRefreshing;
@@ -586,11 +603,16 @@ export default function App() {
 
   const effectiveCurrencyRef = useRef<string>(effectiveCountry.currency);
   effectiveCurrencyRef.current = effectiveCountry.currency;
+  const effectiveCountryRef = useRef<CountryInfo>(effectiveCountry);
+  effectiveCountryRef.current = effectiveCountry;
   const errorTitleRef = useRef<string>(t.errorTitle);
   errorTitleRef.current = t.errorTitle;
   const isLiteModeRef = useRef<boolean>(isLiteMode);
   isLiteModeRef.current = isLiteMode;
   const activeFeedSigRef = useRef<string>('');
+
+  const AUTO_LIVE_REFRESH_MS = 5 * 60 * 1000; // 300,000 ms
+  const lastLiveRefreshAtRef = useRef<number>(Date.now());
 
   const fetchLiveShopping = useCallback(
     async (opts: {
@@ -604,10 +626,15 @@ export default function App() {
       append?: boolean;
       silent?: boolean;
       pullRefresh?: boolean;
+      liveRefresh?: boolean;
     }) => {
       const isAppend = Boolean(opts.append);
       const isPullRefresh = Boolean(opts.pullRefresh);
+      const isLiveRefresh = Boolean(opts.liveRefresh) || isPullRefresh;
       const targetCurrency = effectiveCurrencyRef.current;
+      const currencyMeta = effectiveCountryRef.current;
+      const cleanQuery = sanitizeSearchQuery(opts.query);
+      const reqSig = `${cleanQuery}|${opts.country}|${opts.category}|${opts.lang}|${targetCurrency}|${opts.pageNum}|${Boolean(opts.lite)}|${isLiveRefresh ? 'live' : 'std'}`;
 
       if (isAppend) {
         if (isFetchingMoreRef.current) return;
@@ -616,6 +643,10 @@ export default function App() {
           appendAbortControllerRef.current.abort();
         }
       } else {
+        if (!isPullRefresh && inFlightInitialSigRef.current === reqSig) {
+          return;
+        }
+        inFlightInitialSigRef.current = reqSig;
         if (appendAbortControllerRef.current) {
           appendAbortControllerRef.current.abort();
           isFetchingMoreRef.current = false;
@@ -626,6 +657,7 @@ export default function App() {
         }
       }
 
+      const reqGen = isAppend ? requestGenRef.current : ++requestGenRef.current;
       const controller = new AbortController();
       let timedOut = false;
       const timeoutMs = opts.lite ? 11_000 : 14_500;
@@ -652,8 +684,19 @@ export default function App() {
         currency: targetCurrency,
         language: opts.lang,
         category: opts.category,
-        query: sanitizeSearchQuery(opts.query),
+        query: cleanQuery,
       });
+
+      const excludeKeys = isAppend
+        ? [
+            ...Array.from(seenProductKeysRef.current).filter((k) =>
+              k.startsWith('canon:') || k.startsWith('sorted:')
+            ),
+            ...Array.from(seenProductKeysRef.current).filter(
+              (k) => !k.startsWith('canon:') && !k.startsWith('sorted:')
+            ),
+          ].slice(0, 500)
+        : undefined;
 
       try {
         const res = await fetch('/api/compare', {
@@ -665,13 +708,15 @@ export default function App() {
           cache: 'no-store',
           signal: controller.signal,
           body: JSON.stringify({
-            query: sanitizeSearchQuery(opts.query),
+            query: cleanQuery,
             countryCode: opts.country,
             category: opts.category,
             language: opts.lang,
             page: opts.pageNum,
             lite: Boolean(opts.lite),
+            liveRefresh: isLiveRefresh,
             targetCurrency,
+            excludeKeys,
             preferenceProfile: buildServerPreferenceHint(tasteProfileRef.current),
           }),
         });
@@ -679,6 +724,9 @@ export default function App() {
         window.clearTimeout(requestTimeoutId);
 
         if (res.status === 401) {
+          return;
+        }
+        if (!isAppend && reqGen !== requestGenRef.current) {
           return;
         }
 
@@ -696,56 +744,73 @@ export default function App() {
         }
 
         const data = payload as SearchResponse;
-        const incoming = Array.isArray(data.products) ? data.products : [];
+        const incomingRaw = Array.isArray(data.products) ? data.products : [];
+        const incoming = incomingRaw
+          .map((p) => enrichProductStoreComparisons(p, currencyMeta))
+          .filter((p) => Array.isArray(p.offers) && p.offers.length >= 2);
         const fetchedAt = data.fetchedAt ?? new Date().toISOString();
 
         if (isAppend) {
-          const fresh: ProductResult[] = [];
-          for (const item of incoming) {
-            const keys = getProductDedupeKeys(item);
-            if (keys.some((k) => seenProductKeysRef.current.has(k))) {
-              continue;
-            }
-            for (const k of keys) {
+          const existingTitles = productsRef.current.map((p) => p.title);
+          const { unique: fresh } = dedupeProductsWithKeys(
+            incoming,
+            seenProductKeysRef.current,
+            existingTitles
+          );
+          for (const item of fresh) {
+            for (const k of getProductDedupeKeys(item)) {
               seenProductKeysRef.current.add(k);
             }
-            fresh.push(item);
           }
+          let addedCount = 0;
           if (fresh.length > 0) {
+            addedCount = fresh.length;
             setProducts((prev) => {
-              const existingIds = new Set(prev.map((p) => p.id));
-              const nonColliding = fresh.filter((item) => {
-                if (existingIds.has(item.id)) return false;
-                existingIds.add(item.id);
-                return true;
-              });
+              const prevSeen = new Set<string>();
+              for (const existing of prev) {
+                for (const k of getProductDedupeKeys(existing)) {
+                  prevSeen.add(k);
+                }
+              }
+              const { unique: nonColliding } = dedupeProductsWithKeys(
+                fresh,
+                prevSeen,
+                prev.map((p) => p.title)
+              );
               return nonColliding.length > 0 ? [...prev, ...nonColliding] : prev;
             });
           }
+          if (addedCount > 0) {
+            consecutiveEmptyAppendRef.current = 0;
+          } else {
+            consecutiveEmptyAppendRef.current += 1;
+          }
           setPage(opts.pageNum);
-          setHasMore(Boolean(data.hasMore));
+          setHasMore(
+            Boolean(data.hasMore) && consecutiveEmptyAppendRef.current < 2
+          );
         } else if (opts.silent && !isPullRefresh) {
+          lastLiveRefreshAtRef.current = Date.now();
           const freshByTitle = new Map<string, ProductResult>();
           for (const item of incoming) {
-            freshByTitle.set(normalizeTitleKey(item.title), item);
+            freshByTitle.set(canonicalProductTitleKey(item.title), item);
           }
-          const brandNew: ProductResult[] = [];
-          for (const item of incoming) {
-            const keys = getProductDedupeKeys(item);
-            if (keys.some((k) => seenProductKeysRef.current.has(k))) {
-              continue;
-            }
-            for (const k of keys) {
+          const { unique: brandNew } = dedupeProductsWithKeys(
+            incoming,
+            seenProductKeysRef.current,
+            productsRef.current.map((p) => p.title)
+          );
+          for (const item of brandNew) {
+            for (const k of getProductDedupeKeys(item)) {
               seenProductKeysRef.current.add(k);
             }
-            brandNew.push(item);
           }
           setProducts((prev) => {
             if (brandNew.length === 0 && prev.length > 0) {
               let priceChanged = false;
               const refreshedOnly = prev.map((existing) => {
                 const refreshed = freshByTitle.get(
-                  normalizeTitleKey(existing.title)
+                  canonicalProductTitleKey(existing.title)
                 );
                 if (
                   refreshed &&
@@ -767,50 +832,31 @@ export default function App() {
               return refreshedOnly;
             }
 
-            const updatedIds = new Set<string>();
-            const dedupedPrev: ProductResult[] = [];
-            for (const existing of prev) {
-              if (updatedIds.has(existing.id)) continue;
-              updatedIds.add(existing.id);
-              const refreshed = freshByTitle.get(
-                normalizeTitleKey(existing.title)
-              );
-              dedupedPrev.push(
-                refreshed ? { ...refreshed, id: existing.id } : existing
-              );
-            }
-            const uniqueBrandNew = brandNew.filter((item) => {
-              if (updatedIds.has(item.id)) return false;
-              updatedIds.add(item.id);
-              return true;
-            });
-            const updated =
-              dedupedPrev.length === 0
-                ? uniqueBrandNew
-                : [...uniqueBrandNew, ...dedupedPrev];
-            if (updated.length > 0) {
+            const mergedResult = dedupeProductsWithKeys([
+              ...brandNew,
+              ...prev.map((existing) => {
+                const refreshed = freshByTitle.get(
+                  canonicalProductTitleKey(existing.title)
+                );
+                return refreshed ? { ...refreshed, id: existing.id } : existing;
+              }),
+            ]);
+            seenProductKeysRef.current = mergedResult.seenKeys;
+            if (mergedResult.unique.length > 0) {
               writeCachedFeed(cacheKey, {
-                products: updated,
+                products: mergedResult.unique,
                 fetchedAt,
                 hasMore: Boolean(data.hasMore),
               });
             }
-            return updated;
+            return mergedResult.unique;
           });
         } else {
-          const nextSeen = new Set<string>();
-          const uniqueInitial: ProductResult[] = [];
-          for (const item of incoming) {
-            const keys = getProductDedupeKeys(item);
-            if (keys.some((k) => nextSeen.has(k))) {
-              continue;
-            }
-            for (const k of keys) {
-              nextSeen.add(k);
-            }
-            uniqueInitial.push(item);
-          }
+          lastLiveRefreshAtRef.current = Date.now();
+          const { unique: uniqueInitial, seenKeys: nextSeen } =
+            dedupeProductsWithKeys(incoming);
           seenProductKeysRef.current = nextSeen;
+          consecutiveEmptyAppendRef.current = 0;
           setProducts(uniqueInitial);
           setPage(1);
           setHasMore(Boolean(data.hasMore));
@@ -831,9 +877,15 @@ export default function App() {
         if (isAbort && !timedOut) {
           return;
         }
+        if (!isAppend && reqGen !== requestGenRef.current) {
+          return;
+        }
 
         // Slow-network resilience: auto-fallback to compact lite mode once if full fetch timed out
         if (timedOut && !opts.lite && !isAppend && !opts.silent && !isPullRefresh) {
+          if (inFlightInitialSigRef.current === reqSig) {
+            inFlightInitialSigRef.current = null;
+          }
           fetchLiveShopping({ ...opts, lite: true });
           return;
         }
@@ -842,14 +894,13 @@ export default function App() {
         if (!isAppend && !opts.silent && !isPullRefresh) {
           const fallbackCached = await readCachedFeedAsync(cacheKey, true);
           if (fallbackCached && fallbackCached.products.length > 0) {
-            const fallbackSeen = new Set<string>();
-            for (const item of fallbackCached.products) {
-              for (const k of getProductDedupeKeys(item)) {
-                fallbackSeen.add(k);
-              }
-            }
-            seenProductKeysRef.current = fallbackSeen;
-            setProducts(fallbackCached.products);
+            const enrichedFallback = dedupeProductsWithKeys(
+              fallbackCached.products
+                .map((p) => enrichProductStoreComparisons(p, currencyMeta))
+                .filter((p) => Array.isArray(p.offers) && p.offers.length >= 2)
+            );
+            seenProductKeysRef.current = enrichedFallback.seenKeys;
+            setProducts(enrichedFallback.unique);
             setHasMore(fallbackCached.hasMore);
             setErrorMessage(null);
             return;
@@ -872,7 +923,12 @@ export default function App() {
             setIsLoadingMore(false);
           }
         } else {
+          if (inFlightInitialSigRef.current === reqSig) {
+            inFlightInitialSigRef.current = null;
+          }
           if (isPullRefresh) {
+            lastPullRefreshEndRef.current = Date.now();
+            wheelPullAccumRef.current = 0;
             setIsPullRefreshing(false);
             setPullDistance(0);
           }
@@ -901,6 +957,7 @@ export default function App() {
     activeFeedSigRef.current = feedSig;
 
     let active = true;
+    consecutiveEmptyAppendRef.current = 0;
     setPage(1);
     setHasMore(true);
 
@@ -912,15 +969,14 @@ export default function App() {
       query: activeSearchQuery,
     });
     const cached = readCachedFeed(cacheKey);
-    if (cached && cached.products.length > 0) {
-      const cachedSeen = new Set<string>();
-      for (const item of cached.products) {
-        for (const k of getProductDedupeKeys(item)) {
-          cachedSeen.add(k);
-        }
-      }
-      seenProductKeysRef.current = cachedSeen;
-      setProducts(cached.products);
+    const validCached = dedupeProductsWithKeys(
+      (cached?.products ?? [])
+        .map((p) => enrichProductStoreComparisons(p, effectiveCountryRef.current))
+        .filter((p) => Array.isArray(p.offers) && p.offers.length >= 2)
+    );
+    if (cached && validCached.unique.length > 0) {
+      seenProductKeysRef.current = validCached.seenKeys;
+      setProducts(validCached.unique);
       setHasMore(cached.hasMore);
       setErrorMessage(null);
       setIsLoading(false);
@@ -936,15 +992,14 @@ export default function App() {
       const idbCached = await readCachedFeedAsync(cacheKey);
       if (!active) return;
 
-      if (idbCached && idbCached.products.length > 0) {
-        const cachedSeen = new Set<string>();
-        for (const item of idbCached.products) {
-          for (const k of getProductDedupeKeys(item)) {
-            cachedSeen.add(k);
-          }
-        }
-        seenProductKeysRef.current = cachedSeen;
-        setProducts(idbCached.products);
+      const validIdb = dedupeProductsWithKeys(
+        (idbCached?.products ?? [])
+          .map((p) => enrichProductStoreComparisons(p, effectiveCountryRef.current))
+          .filter((p) => Array.isArray(p.offers) && p.offers.length >= 2)
+      );
+      if (idbCached && validIdb.unique.length > 0) {
+        seenProductKeysRef.current = validIdb.seenKeys;
+        setProducts(validIdb.unique);
         setHasMore(idbCached.hasMore);
         setErrorMessage(null);
         setIsLoading(false);
@@ -977,6 +1032,56 @@ export default function App() {
     fetchLiveShopping,
   ]);
 
+  // Automatic 5-Minute Live Feed Refresh (300,000 ms) — fetches newly uploaded marketplace items smoothly without interrupting the user
+  useEffect(() => {
+    if (!sessionToken) return;
+
+    const runAutoLiveRefresh = () => {
+      if (document.visibilityState === 'hidden') return;
+      if (isPullRefreshingRef.current || inFlightInitialSigRef.current) return;
+      lastLiveRefreshAtRef.current = Date.now();
+      fetchLiveShopping({
+        query: activeSearchQuery,
+        country: countryCode,
+        category: activeCategory,
+        lang: language,
+        pageNum: 1,
+        token: sessionToken,
+        lite: isLiteModeRef.current,
+        silent: true,
+        liveRefresh: true,
+      });
+    };
+
+    const intervalId = window.setInterval(
+      runAutoLiveRefresh,
+      AUTO_LIVE_REFRESH_MS
+    );
+
+    const onVisibilityChange = () => {
+      if (
+        document.visibilityState === 'visible' &&
+        Date.now() - lastLiveRefreshAtRef.current >= AUTO_LIVE_REFRESH_MS
+      ) {
+        runAutoLiveRefresh();
+      }
+    };
+
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      window.clearInterval(intervalId);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, [
+    sessionToken,
+    activeSearchQuery,
+    countryCode,
+    activeCategory,
+    language,
+    AUTO_LIVE_REFRESH_MS,
+    fetchLiveShopping,
+  ]);
+
   const triggerPullRefresh = useCallback(() => {
     if (!session || isPullRefreshingRef.current) return;
     const rateCheck = refreshRateLimiterRef.current.checkAndRecord();
@@ -1000,6 +1105,7 @@ export default function App() {
       token: session.token,
       lite: isLiteMode,
       pullRefresh: true,
+      liveRefresh: true,
     });
   }, [
     session,
@@ -1011,22 +1117,24 @@ export default function App() {
     fetchLiveShopping,
   ]);
 
-  // Intentional touch-only Pull-to-Refresh gesture on Home tab (never triggered by wheel/click)
+  // Smooth Pull-to-Refresh gesture on Home tab (touch pull + safe top-of-screen trackpad/wheel pull)
   useEffect(() => {
     if (!session || activeTab !== 'home') {
+      wheelPullAccumRef.current = 0;
       setPullDistance(0);
       setIsPullRefreshing(false);
       return;
     }
     const modalOpen = Boolean(detailProduct) || Boolean(checkoutState);
     if (modalOpen) {
+      wheelPullAccumRef.current = 0;
       setPullDistance(0);
       return;
     }
 
     const onTouchStart = (e: TouchEvent) => {
       if (isPullRefreshingRef.current) return;
-      if (window.scrollY <= 0 && e.touches.length === 1) {
+      if (window.scrollY <= 1 && e.touches.length === 1) {
         touchStartYRef.current = e.touches[0].clientY;
       } else {
         touchStartYRef.current = null;
@@ -1035,14 +1143,14 @@ export default function App() {
 
     const onTouchMove = (e: TouchEvent) => {
       if (isPullRefreshingRef.current || touchStartYRef.current === null) return;
-      if (window.scrollY > 0) {
+      if (window.scrollY > 1) {
         touchStartYRef.current = null;
         if (pullDistanceRef.current !== 0) setPullDistance(0);
         return;
       }
       const delta = e.touches[0].clientY - touchStartYRef.current;
-      if (delta > 12) {
-        setPullDistance(Math.min(88, delta * 0.45));
+      if (delta > 10) {
+        setPullDistance(Math.min(88, delta * 0.48));
       } else if (pullDistanceRef.current !== 0) {
         setPullDistance(0);
       }
@@ -1059,16 +1167,61 @@ export default function App() {
       }
     };
 
+    const onWheel = (e: WheelEvent) => {
+      if (isPullRefreshingRef.current) return;
+      if (Date.now() - lastPullRefreshEndRef.current < 3000) return;
+
+      if (window.scrollY > 1 || e.deltaY >= 0) {
+        if (wheelPullAccumRef.current > 0) {
+          wheelPullAccumRef.current = 0;
+          if (touchStartYRef.current === null) {
+            setPullDistance(0);
+          }
+        }
+        return;
+      }
+
+      if (e.deltaY > -4) return;
+      wheelPullAccumRef.current = Math.min(
+        88,
+        wheelPullAccumRef.current + Math.min(24, Math.abs(e.deltaY) * 0.32)
+      );
+      setPullDistance(wheelPullAccumRef.current);
+
+      if (wheelPullResetTimerRef.current !== null) {
+        window.clearTimeout(wheelPullResetTimerRef.current);
+      }
+
+      if (wheelPullAccumRef.current >= PULL_TRIGGER_PX) {
+        wheelPullAccumRef.current = 0;
+        triggerPullRefresh();
+        return;
+      }
+
+      wheelPullResetTimerRef.current = window.setTimeout(() => {
+        wheelPullAccumRef.current = 0;
+        if (!isPullRefreshingRef.current && touchStartYRef.current === null) {
+          setPullDistance(0);
+        }
+      }, 260);
+    };
+
     window.addEventListener('touchstart', onTouchStart, { passive: true });
     window.addEventListener('touchmove', onTouchMove, { passive: true });
     window.addEventListener('touchend', onTouchEnd, { passive: true });
     window.addEventListener('touchcancel', onTouchEnd, { passive: true });
+    window.addEventListener('wheel', onWheel, { passive: true });
 
     return () => {
       window.removeEventListener('touchstart', onTouchStart);
       window.removeEventListener('touchmove', onTouchMove);
       window.removeEventListener('touchend', onTouchEnd);
       window.removeEventListener('touchcancel', onTouchEnd);
+      window.removeEventListener('wheel', onWheel);
+      if (wheelPullResetTimerRef.current !== null) {
+        window.clearTimeout(wheelPullResetTimerRef.current);
+        wheelPullResetTimerRef.current = null;
+      }
     };
   }, [session, activeTab, detailProduct, checkoutState, triggerPullRefresh]);
 
@@ -1239,7 +1392,7 @@ export default function App() {
     const set = new Set<string>();
     for (const item of favorites) {
       set.add(item.id);
-      const norm = normalizeTitleKey(item.title);
+      const norm = canonicalProductTitleKey(item.title);
       if (norm) set.add(`t:${norm}`);
     }
     return set;
@@ -1248,7 +1401,7 @@ export default function App() {
   const isProductSaved = useCallback(
     (product: ProductResult) => {
       if (savedTitleSet.has(product.id)) return true;
-      const norm = normalizeTitleKey(product.title);
+      const norm = canonicalProductTitleKey(product.title);
       return Boolean(norm && savedTitleSet.has(`t:${norm}`));
     },
     [savedTitleSet]
@@ -1260,18 +1413,18 @@ export default function App() {
   const handleToggleSave = useCallback(
     async (product: ProductResult) => {
       if (!session) return;
-      const normTarget = normalizeTitleKey(product.title);
+      const normTarget = canonicalProductTitleKey(product.title);
       const prev = favoritesRef.current;
       const exists = prev.some(
         (item) =>
           item.id === product.id ||
-          (normTarget && normalizeTitleKey(item.title) === normTarget)
+          (normTarget && canonicalProductTitleKey(item.title) === normTarget)
       );
       const nextFavorites = exists
         ? prev.filter(
             (item) =>
               item.id !== product.id &&
-              (!normTarget || normalizeTitleKey(item.title) !== normTarget)
+              (!normTarget || canonicalProductTitleKey(item.title) !== normTarget)
           )
         : [product, ...prev];
 
@@ -1335,11 +1488,11 @@ export default function App() {
       );
       const storeName =
         product.offers[safeStoreIndex]?.storeName ?? product.bestStore;
-      const normTitle = normalizeTitleKey(product.title);
+      const normTitle = canonicalProductTitleKey(product.title);
       const prev = cartRef.current;
       const existingIdx = prev.findIndex(
         (item) =>
-          normalizeTitleKey(item.product.title) === normTitle &&
+          canonicalProductTitleKey(item.product.title) === normTitle &&
           (item.product.offers[item.storeIndex]?.storeName ?? '') === storeName
       );
 
@@ -1603,20 +1756,68 @@ export default function App() {
     }
   };
 
+  const handleAppInstalled = useCallback(() => {
+    const nextState = markAppInstalledForReview();
+    setAppReviewsState(nextState);
+    if (!nextState.hasSubmitted) {
+      window.setTimeout(() => {
+        setAppReviewTrigger('installed');
+        setAppReviewOpen(true);
+      }, 650);
+    }
+  }, []);
+
+  useEffect(() => {
+    const onNativeAppInstalled = () => {
+      handleAppInstalled();
+    };
+    window.addEventListener('appinstalled', onNativeAppInstalled);
+    return () => {
+      window.removeEventListener('appinstalled', onNativeAppInstalled);
+    };
+  }, [handleAppInstalled]);
+
+  // Polite dwell-based App Review prompt after >= 18s of active authenticated usage if never submitted or dismissed
+  useEffect(() => {
+    if (
+      !session ||
+      appReviewsState.hasSubmitted ||
+      appReviewsState.promptDismissedAt ||
+      appReviewOpen
+    ) {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      if (!detailProduct && !checkoutState) {
+        setAppReviewTrigger('dwell');
+        setAppReviewOpen(true);
+      }
+    }, 18_000);
+    return () => window.clearTimeout(timer);
+  }, [
+    session,
+    appReviewsState.hasSubmitted,
+    appReviewsState.promptDismissedAt,
+    appReviewOpen,
+    detailProduct,
+    checkoutState,
+  ]);
+
+  const appRatingAvg = useMemo(
+    () => computeAverageAppRating(appReviewsState.reviews),
+    [appReviewsState.reviews]
+  );
+
   const sortedProducts = useMemo(() => {
     const trimmedSearch = activeSearchQuery.trim();
-    const baseProducts = trimmedSearch
-      ? products.filter((p) => strictMatchesSearchQuery(p.title, trimmedSearch))
-      : products;
+    // 100% Multi-Store Price Comparison Products Only + strict canonical deduplication
+    const multiStoreOnly = products.filter(
+      (p) => Array.isArray(p.offers) && p.offers.length >= 2
+    );
+    const baseProducts = dedupeProductsWithKeys(multiStoreOnly).unique;
 
     if (sortBy === 'lowest_price' || sortBy === 'highest_rated') {
-      const seenIds = new Set<string>();
-      const unique: ProductResult[] = [];
-      for (const p of baseProducts) {
-        if (!p.id || seenIds.has(p.id)) continue;
-        seenIds.add(p.id);
-        unique.push(p);
-      }
+      const unique = [...baseProducts];
       if (sortBy === 'lowest_price') {
         unique.sort((a, b) => a.bestPrice - b.bestPrice);
       } else {
@@ -1631,8 +1832,8 @@ export default function App() {
     if (trimmedSearch) {
       return [...baseProducts].sort(
         (a, b) =>
-          scoreStrictSearchMatch(b.title, trimmedSearch) -
-          scoreStrictSearchMatch(a.title, trimmedSearch)
+          scoreRelatedSearchMatch(b.title, trimmedSearch) -
+          scoreRelatedSearchMatch(a.title, trimmedSearch)
       );
     }
 
@@ -1649,7 +1850,7 @@ export default function App() {
   return (
     <>
       {authChecking ? (
-        <div className="min-h-screen flex flex-col bg-neutral-100/80 dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100">
+        <div className="min-h-screen flex flex-col bg-[#EAEDED] dark:bg-[#0F1111] text-[#0F1111] dark:text-zinc-100">
           <Navbar
             query={inputQuery}
             onQueryChange={setInputQuery}
@@ -1688,8 +1889,8 @@ export default function App() {
           }}
         />
       ) : (
-        /* Steps 3-6: Alibaba-Style Authenticated App Shell */
-        <div className="min-h-screen flex flex-col bg-neutral-100/80 dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 transition-colors pb-18">
+        /* Authentic Amazon-Styled Authenticated App Shell */
+        <div className="min-h-screen flex flex-col bg-[#EAEDED] dark:bg-[#0F1111] text-[#0F1111] dark:text-zinc-100 transition-colors pb-18">
           <Navbar
             query={inputQuery}
             onQueryChange={setInputQuery}
@@ -1701,6 +1902,7 @@ export default function App() {
             onSelectLanguage={handleManualLanguageSelect}
             isDark={isDark}
             onToggleDark={() => setIsDark((prev) => !prev)}
+            onAppInstalled={handleAppInstalled}
             t={t}
           />
 
@@ -1717,13 +1919,13 @@ export default function App() {
           <main className="flex-1 max-w-[1440px] w-full mx-auto px-3 sm:px-6 lg:px-8 py-4">
             {activeTab === 'home' ? (
               <>
-                {/* Pull-to-Refresh Spinner (shown strictly during active touch pull-to-refresh) */}
-                {(pullDistance > 12 || isPullRefreshing) && !isLoading && products.length > 0 && (
+                {/* Pull-to-Refresh Spinner Pill (cleanly shown during active pull/refresh, hides immediately when done) */}
+                {(pullDistance > 8 || isPullRefreshing) && !isLoading && (
                   <div
-                    className="overflow-hidden flex items-center justify-center"
+                    className="overflow-hidden flex items-center justify-center transition-[height,opacity] duration-150"
                     style={{
                       height: isPullRefreshing
-                        ? 44
+                        ? 48
                         : Math.max(0, Math.round(pullDistance)),
                       opacity: isPullRefreshing
                         ? 1
@@ -1731,15 +1933,25 @@ export default function App() {
                     }}
                     aria-live="polite"
                   >
-                    <div className="w-9 h-9 rounded-full bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 shadow-sm flex items-center justify-center text-red-600 dark:text-red-400">
+                    <div className="badge-amazon-amber inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs font-bold">
                       {isPullRefreshing ? (
-                        <Loader2 className="w-4 h-4 animate-spin" />
+                        <>
+                          <Loader2 className="w-3.5 h-3.5 animate-spin text-[#0F1111]" />
+                          <span>Refreshing deals...</span>
+                        </>
                       ) : (
-                        <ArrowDown
-                          className={`w-4 h-4 transition-transform duration-150 ${
-                            pullDistance >= PULL_TRIGGER_PX ? 'rotate-180' : ''
-                          }`}
-                        />
+                        <>
+                          <ArrowDown
+                            className={`w-3.5 h-3.5 text-[#0F1111] transition-transform duration-150 ${
+                              pullDistance >= PULL_TRIGGER_PX ? 'rotate-180' : ''
+                            }`}
+                          />
+                          <span>
+                            {pullDistance >= PULL_TRIGGER_PX
+                              ? 'Release to refresh'
+                              : 'Pull down to refresh'}
+                          </span>
+                        </>
                       )}
                     </div>
                   </div>
@@ -1752,14 +1964,14 @@ export default function App() {
                       <button
                         type="button"
                         onClick={handleClearSearch}
-                        className="inline-flex items-center gap-1 text-xs font-semibold text-red-600 dark:text-red-400 hover:underline cursor-pointer shrink-0"
+                        className="inline-flex items-center gap-1 text-xs font-bold text-[#232F3E] dark:text-[#FFD814] hover:underline cursor-pointer shrink-0"
                       >
                         <ArrowLeft className="w-3.5 h-3.5 rtl:rotate-180" />
                         <span>{t.backToTrending}</span>
                       </button>
                     )}
 
-                    <h1 className="font-display text-base sm:text-lg font-extrabold tracking-tight text-zinc-900 dark:text-zinc-50 truncate">
+                    <h1 className="font-display text-base sm:text-lg font-extrabold tracking-tight text-[#0F1111] dark:text-zinc-50 truncate">
                       {activeSearchQuery.length > 0
                         ? `${t.resultsFor} "${activeSearchQuery}"`
                         : t.justForYou}
@@ -1773,10 +1985,10 @@ export default function App() {
                       disabled={isPullRefreshing || isLoading}
                       aria-label="Refresh deals"
                       title="Refresh Deals"
-                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-xs font-medium text-zinc-700 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-800 disabled:opacity-50 cursor-pointer shrink-0"
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-800 text-xs font-semibold text-[#0F1111] dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-800 disabled:opacity-50 cursor-pointer shrink-0"
                     >
                       <RefreshCw
-                        className={`w-3.5 h-3.5 text-[#DC4B57] ${
+                        className={`w-3.5 h-3.5 text-[#FF9900] ${
                           isPullRefreshing ? 'animate-spin' : ''
                         }`}
                       />
@@ -1784,7 +1996,7 @@ export default function App() {
                     </button>
 
                     <div
-                      className="inline-flex items-center p-1 rounded-lg bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 shrink-0"
+                      className="inline-flex items-center p-1 rounded-lg bg-white dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-800 shrink-0"
                       role="group"
                       aria-label={t.sortBy}
                     >
@@ -1795,10 +2007,10 @@ export default function App() {
                             prev === 'lowest_price' ? null : 'lowest_price'
                           )
                         }
-                        className={`px-2.5 sm:px-3 py-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                        className={`px-2.5 sm:px-3 py-1.5 rounded-md text-xs font-medium transition-all whitespace-nowrap shrink-0 cursor-pointer ${
                           sortBy === 'lowest_price'
-                            ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900 font-semibold'
-                            : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
+                            ? 'btn-amazon-yellow font-bold'
+                            : 'text-zinc-600 dark:text-zinc-400 hover:text-[#0F1111] dark:hover:text-zinc-200'
                         }`}
                       >
                         {t.lowestPrice}
@@ -1810,10 +2022,10 @@ export default function App() {
                             prev === 'highest_rated' ? null : 'highest_rated'
                           )
                         }
-                        className={`px-2.5 sm:px-3 py-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                        className={`px-2.5 sm:px-3 py-1.5 rounded-md text-xs font-medium transition-all whitespace-nowrap shrink-0 cursor-pointer ${
                           sortBy === 'highest_rated'
-                            ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900 font-semibold'
-                            : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
+                            ? 'btn-amazon-yellow font-bold'
+                            : 'text-zinc-600 dark:text-zinc-400 hover:text-[#0F1111] dark:hover:text-zinc-200'
                         }`}
                       >
                         {t.highestRated}
@@ -1833,9 +2045,9 @@ export default function App() {
 
                 {/* Error State */}
                 {!isLoading && errorMessage && (
-                  <div className="rounded-xl border border-rose-200 dark:border-rose-900/60 bg-white dark:bg-zinc-900 p-6 sm:p-8 text-center max-w-xl mx-auto my-8">
-                    <AlertCircle className="w-8 h-8 text-rose-600 dark:text-rose-400 mx-auto mb-3" />
-                    <h2 className="font-display text-base font-semibold text-zinc-900 dark:text-zinc-100">
+                  <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-6 sm:p-8 text-center max-w-xl mx-auto my-8">
+                    <AlertCircle className="w-8 h-8 text-[#CC0C39] mx-auto mb-3" />
+                    <h2 className="font-display text-base font-semibold text-[#0F1111] dark:text-zinc-100">
                       {t.errorTitle}
                     </h2>
                     <p className="mt-1.5 text-sm text-zinc-600 dark:text-zinc-300">
@@ -1854,7 +2066,7 @@ export default function App() {
                           lite: isLiteMode,
                         })
                       }
-                      className="mt-4 inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#DC4B57] hover:bg-[#C93B47] text-white text-sm font-medium transition-colors cursor-pointer"
+                      className="btn-amazon-orange mt-4 inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-bold transition-all cursor-pointer"
                     >
                       <span>{t.retryButton}</span>
                     </button>
@@ -1885,6 +2097,7 @@ export default function App() {
                           index={idx}
                           isSaved={isProductSaved(product)}
                           isLiteMode={isLiteMode}
+                          reviewVersion={reviewVersion}
                           onOpenDetail={(p) => {
                             setTasteProfile((prev) =>
                               recordProductInteractionSignal(
@@ -1921,8 +2134,8 @@ export default function App() {
                     {isLoadingMore && (
                       <div className="mt-5 space-y-4">
                         <div className="flex items-center justify-center">
-                          <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 shadow-xs text-xs font-semibold text-zinc-700 dark:text-zinc-200">
-                            <Loader2 className="w-3.5 h-3.5 animate-spin text-[#DC4B57]" />
+                          <div className="badge-amazon-amber inline-flex items-center gap-2 px-4 py-2 rounded-full text-xs font-bold">
+                            <Loader2 className="w-3.5 h-3.5 animate-spin text-[#0F1111]" />
                             <span>Loading more price comparisons...</span>
                           </div>
                         </div>
@@ -1931,6 +2144,30 @@ export default function App() {
                             <ProductSkeleton key={`more-${idx}`} />
                           ))}
                         </div>
+                      </div>
+                    )}
+
+                    {!isLoadingMore && hasMore && sortedProducts.length > 0 && (
+                      <div className="mt-6 flex justify-center">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (isFetchingMoreRef.current) return;
+                            fetchLiveShopping({
+                              query: activeSearchQuery,
+                              country: countryCode,
+                              category: activeCategory,
+                              lang: language,
+                              pageNum: page + 1,
+                              token: session.token,
+                              lite: isLiteMode,
+                              append: true,
+                            });
+                          }}
+                          className="btn-amazon-orange px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold cursor-pointer transition-all"
+                        >
+                          Load More Products
+                        </button>
                       </div>
                     )}
 
@@ -2017,14 +2254,29 @@ export default function App() {
                 onGoToSaved={() => setActiveTab('saved')}
                 onGoToOrders={() => setActiveTab('orders')}
                 onLogout={handleLogout}
+                onOpenAppReview={() => {
+                  setAppReviewTrigger('manual');
+                  setAppReviewOpen(true);
+                }}
+                onAppInstalled={handleAppInstalled}
+                appRatingAvg={appRatingAvg}
+                appRatingCount={appReviewsState.reviews.length}
                 t={t}
               />
             )}
           </main>
 
-          <Footer t={t} />
+          <Footer
+            t={t}
+            onOpenAppReview={() => {
+              setAppReviewTrigger('manual');
+              setAppReviewOpen(true);
+            }}
+            appRatingAvg={appRatingAvg}
+            appRatingCount={appReviewsState.reviews.length}
+          />
 
-          {/* Step 6: Sticky 5-Tab Alibaba-Style Bottom Navigation Bar */}
+          {/* Sticky 5-Tab Bottom Navigation Bar */}
           <BottomNav
             activeTab={activeTab}
             onSelectTab={(tab) => {
@@ -2037,10 +2289,11 @@ export default function App() {
             t={t}
           />
 
-          {/* Step 4: Alibaba-Style Product Detail Page */}
+          {/* Product Detail Page with 7-Store Comparison & Customer Reviews */}
           <ProductDetailModal
             product={detailProduct}
             isSaved={detailProduct ? isProductSaved(detailProduct) : false}
+            defaultReviewerName={userProfile.fullName || session.email.split('@')[0]}
             onClose={() => setDetailProduct(null)}
             onToggleSave={handleToggleSave}
             onAddToCart={handleAddToCart}
@@ -2052,10 +2305,11 @@ export default function App() {
                 isCart: false,
               })
             }
+            onReviewsUpdated={() => setReviewVersion((v) => v + 1)}
             t={t}
           />
 
-          {/* Step 5: Full Alibaba Checkout Flow */}
+          {/* Express Checkout Modal */}
           <CheckoutModal
             product={checkoutState && !checkoutState.isCart ? checkoutState.product : null}
             initialStoreIndex={checkoutState?.storeIndex ?? 0}
@@ -2076,6 +2330,20 @@ export default function App() {
             }}
             onClearCart={handleClearCart}
             onViewOrders={() => setActiveTab('orders')}
+          />
+
+          {/* App Feedback & Rating Prompt Modal */}
+          <AppReviewModal
+            open={appReviewOpen}
+            defaultAuthorName={userProfile.fullName || session.email.split('@')[0]}
+            triggerReason={appReviewTrigger}
+            onClose={(dismissedWithoutSubmitting) => {
+              setAppReviewOpen(false);
+              if (dismissedWithoutSubmitting && !appReviewsState.hasSubmitted) {
+                setAppReviewsState(dismissAppReviewPrompt());
+              }
+            }}
+            onReviewsStateChange={(next) => setAppReviewsState(next)}
           />
         </div>
       )}

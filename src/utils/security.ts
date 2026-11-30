@@ -106,13 +106,63 @@ export function isSafeExternalHttpsUrl(rawUrl: unknown): boolean {
     if (!parsed.hostname || PRIVATE_HOST_REGEX.test(parsed.hostname)) {
       return false;
     }
-    if (/^(play\.google\.com|apps\.apple\.com)$/i.test(parsed.hostname)) {
+    if (
+      /^(play\.google\.com|apps\.apple\.com|itunes\.apple\.com)$/i.test(
+        parsed.hostname
+      ) ||
+      /\.(onelink\.me|app\.link|page\.link|adjust\.com)$/i.test(parsed.hostname) ||
+      /^(onelink\.me|app\.adjust\.com|click\.daraz\.pk)$/i.test(parsed.hostname)
+    ) {
       return false;
     }
     return true;
   } catch {
     return false;
   }
+}
+
+const APP_TRIGGER_PARAMS = [
+  'af_dp',
+  'af_web_dp',
+  'deep_link',
+  'deeplink',
+  'onelink',
+  'app_redirect',
+  'openapp',
+  'open_app',
+  'from_app',
+  'is_app',
+  'launchapp',
+  'fbclid',
+  'gclid',
+];
+
+const MOBILE_HOST_REWRITES: Record<string, string> = {
+  'm.daraz.pk': 'www.daraz.pk',
+  'm.aliexpress.com': 'www.aliexpress.com',
+  'm.alibaba.com': 'www.alibaba.com',
+  'm.olx.com.pk': 'www.olx.com.pk',
+  'm.priceoye.pk': 'priceoye.pk',
+  'm.telemart.pk': 'www.telemart.pk',
+  'm.amazon.com': 'www.amazon.com',
+};
+
+function unwrapRedirectTarget(parsed: URL): URL {
+  const host = parsed.hostname.toLowerCase();
+  if (host.includes('google.') && (parsed.pathname === '/url' || parsed.pathname === '/aclk')) {
+    const inner =
+      parsed.searchParams.get('adurl') ||
+      parsed.searchParams.get('url') ||
+      parsed.searchParams.get('q');
+    if (inner && /^https?:\/\//i.test(inner)) {
+      try {
+        return new URL(inner);
+      } catch {
+        return parsed;
+      }
+    }
+  }
+  return parsed;
 }
 
 export function sanitizeExternalHttpsUrl(
@@ -123,11 +173,24 @@ export function sanitizeExternalHttpsUrl(
     const trimmed = rawUrl.trim();
     if (isSafeExternalHttpsUrl(trimmed)) {
       try {
-        const parsed = new URL(trimmed);
+        let parsed = unwrapRedirectTarget(new URL(trimmed));
+        if (!isSafeExternalHttpsUrl(parsed.toString())) {
+          throw new Error('Unsafe unwrapped URL');
+        }
         parsed.protocol = 'https:';
+        const loweredHost = parsed.hostname.toLowerCase();
+        if (MOBILE_HOST_REWRITES[loweredHost]) {
+          parsed.hostname = MOBILE_HOST_REWRITES[loweredHost];
+        }
+        for (const param of APP_TRIGGER_PARAMS) {
+          parsed.searchParams.delete(param);
+        }
+        if (parsed.searchParams.get('utm_medium')?.toLowerCase() === 'app') {
+          parsed.searchParams.delete('utm_medium');
+        }
         return parsed.toString();
       } catch {
-        // Fall through to safe Google Shopping search URL
+        // Fall through to safe web search URL
       }
     }
   }
@@ -293,7 +356,8 @@ export function isValidCachedProductList(
       typeof prod.id !== 'string' ||
       typeof prod.title !== 'string' ||
       typeof prod.bestPrice !== 'number' ||
-      !Array.isArray(prod.offers)
+      !Array.isArray(prod.offers) ||
+      prod.offers.length < 2
     ) {
       return false;
     }
