@@ -76,6 +76,7 @@ export interface ProductResult {
   bestStore: string;
   formattedBestPrice: string;
   offers: StoreOffer[];
+  isTrending?: boolean;
 }
 
 export interface SearchResponse {

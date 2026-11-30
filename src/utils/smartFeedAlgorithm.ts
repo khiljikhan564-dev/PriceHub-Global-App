@@ -396,6 +396,13 @@ export function rankSmartFeed(
   const scored = unique.map((product, originalIdx) => {
     let score = 0;
 
+    // 0. Prioritize Multi-Store Price Comparisons (2+ stores) over Single-Store Trending items
+    if (product.offers.length >= 2) {
+      score += 55 + Math.min(18, (product.offers.length - 1) * 6);
+    } else if (product.isTrending) {
+      score += 8;
+    }
+
     // 1. Trending, Flash Sales & Discount Value Score (0..32 pts)
     const offerPrices = product.offers.map((o) => o.price).filter((p) => p > 0);
     const maxOffer = offerPrices.length > 0 ? Math.max(...offerPrices) : product.bestPrice;

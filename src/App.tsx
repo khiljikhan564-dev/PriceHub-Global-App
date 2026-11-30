@@ -4,6 +4,7 @@ import {
   ArrowDown,
   ArrowLeft,
   Loader2,
+  RefreshCw,
   SearchX,
 } from 'lucide-react';
 import {
@@ -998,7 +999,7 @@ export default function App() {
     };
   }, [session, activeTab, detailProduct, checkoutState, triggerPullRefresh]);
 
-  // Infinite scroll observer
+  // Smooth Infinite Scroll (IntersectionObserver + scroll fallback so batches always load reliably)
   useEffect(() => {
     const sentinel = loadMoreRef.current;
     if (
@@ -1011,32 +1012,52 @@ export default function App() {
       return;
     }
 
+    const triggerLoadMore = () => {
+      if (isFetchingMoreRef.current || isLoading || !hasMore) return;
+      fetchLiveShopping({
+        query: activeSearchQuery,
+        country: countryCode,
+        category: activeCategory,
+        lang: language,
+        pageNum: page + 1,
+        token: session.token,
+        lite: isLiteMode,
+        append: true,
+      });
+    };
+
     const observer = new IntersectionObserver(
       (entries) => {
-        const entry = entries[0];
-        if (
-          entry?.isIntersecting &&
-          !isFetchingMoreRef.current &&
-          !isLoading &&
-          hasMore
-        ) {
-          fetchLiveShopping({
-            query: activeSearchQuery,
-            country: countryCode,
-            category: activeCategory,
-            lang: language,
-            pageNum: page + 1,
-            token: session.token,
-            lite: isLiteMode,
-            append: true,
-          });
+        if (entries[0]?.isIntersecting) {
+          triggerLoadMore();
         }
       },
-      { rootMargin: '500px 0px' }
+      { rootMargin: '650px 0px' }
     );
 
+    let scrollRaf: number | null = null;
+    const onScrollCheck = () => {
+      if (scrollRaf !== null) return;
+      scrollRaf = window.requestAnimationFrame(() => {
+        scrollRaf = null;
+        const nearBottom =
+          window.innerHeight + window.scrollY >=
+          document.documentElement.scrollHeight - 750;
+        if (nearBottom) {
+          triggerLoadMore();
+        }
+      });
+    };
+
     observer.observe(sentinel);
-    return () => observer.disconnect();
+    window.addEventListener('scroll', onScrollCheck, { passive: true });
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('scroll', onScrollCheck);
+      if (scrollRaf !== null) {
+        window.cancelAnimationFrame(scrollRaf);
+      }
+    };
   }, [
     session,
     activeTab,
@@ -1631,41 +1652,59 @@ export default function App() {
                     </h1>
                   </div>
 
-                  <div
-                    className="inline-flex items-center p-1 rounded-lg bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 shrink-0"
-                    role="group"
-                    aria-label={t.sortBy}
-                  >
+                  <div className="flex items-center gap-2 shrink-0">
                     <button
                       type="button"
-                      onClick={() =>
-                        setSortBy((prev) =>
-                          prev === 'lowest_price' ? null : 'lowest_price'
-                        )
-                      }
-                      className={`px-2.5 sm:px-3 py-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                        sortBy === 'lowest_price'
-                          ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900 font-semibold'
-                          : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
-                      }`}
+                      onClick={triggerPullRefresh}
+                      disabled={isPullRefreshing || isLoading}
+                      aria-label="Refresh deals"
+                      title="Refresh Deals"
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-xs font-medium text-zinc-700 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-800 disabled:opacity-50 cursor-pointer shrink-0"
                     >
-                      {t.lowestPrice}
+                      <RefreshCw
+                        className={`w-3.5 h-3.5 text-[#DC4B57] ${
+                          isPullRefreshing ? 'animate-spin' : ''
+                        }`}
+                      />
+                      <span className="hidden sm:inline">Refresh</span>
                     </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setSortBy((prev) =>
-                          prev === 'highest_rated' ? null : 'highest_rated'
-                        )
-                      }
-                      className={`px-2.5 sm:px-3 py-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                        sortBy === 'highest_rated'
-                          ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900 font-semibold'
-                          : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
-                      }`}
+
+                    <div
+                      className="inline-flex items-center p-1 rounded-lg bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 shrink-0"
+                      role="group"
+                      aria-label={t.sortBy}
                     >
-                      {t.highestRated}
-                    </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setSortBy((prev) =>
+                            prev === 'lowest_price' ? null : 'lowest_price'
+                          )
+                        }
+                        className={`px-2.5 sm:px-3 py-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                          sortBy === 'lowest_price'
+                            ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900 font-semibold'
+                            : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
+                        }`}
+                      >
+                        {t.lowestPrice}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setSortBy((prev) =>
+                            prev === 'highest_rated' ? null : 'highest_rated'
+                          )
+                        }
+                        className={`px-2.5 sm:px-3 py-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                          sortBy === 'highest_rated'
+                            ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900 font-semibold'
+                            : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
+                        }`}
+                      >
+                        {t.highestRated}
+                      </button>
+                    </div>
                   </div>
                 </div>
 
@@ -1766,7 +1805,13 @@ export default function App() {
                     </div>
 
                     {isLoadingMore && (
-                      <div className="mt-4">
+                      <div className="mt-5 space-y-4">
+                        <div className="flex items-center justify-center">
+                          <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 shadow-xs text-xs font-semibold text-zinc-700 dark:text-zinc-200">
+                            <Loader2 className="w-3.5 h-3.5 animate-spin text-[#DC4B57]" />
+                            <span>Loading more price comparisons...</span>
+                          </div>
+                        </div>
                         <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2.5 sm:gap-4">
                           {[0, 1, 2, 3].map((idx) => (
                             <ProductSkeleton key={`more-${idx}`} />
@@ -1775,9 +1820,15 @@ export default function App() {
                       </div>
                     )}
 
+                    {!isLoadingMore && !hasMore && sortedProducts.length > 0 && (
+                      <div className="mt-6 text-center text-xs font-medium text-zinc-400 dark:text-zinc-500">
+                        You’ve reached the end of matching price comparisons.
+                      </div>
+                    )}
+
                     <div
                       ref={loadMoreRef}
-                      className="h-8 w-full"
+                      className="h-10 w-full"
                       aria-hidden="true"
                     />
                   </>

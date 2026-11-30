@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   ExternalLink,
+  Flame,
   ShieldCheck,
   ShoppingBag,
   ShoppingCart,
@@ -194,10 +195,18 @@ export const ProductCard: React.FC<ProductCardProps> = ({
               </span>
             )}
           </span>
-          <span className="truncate text-[10px] sm:text-[11px] text-zinc-500 dark:text-zinc-400">
-            {product.offers.length}{' '}
-            {product.offers.length === 1 ? 'store' : 'stores'}
-          </span>
+          <div className="flex items-center gap-1.5 min-w-0">
+            {product.isTrending && product.offers.length === 1 && (
+              <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800/70 text-amber-700 dark:text-amber-300 text-[10px] font-semibold shrink-0">
+                <Flame className="w-2.5 h-2.5 text-amber-500 shrink-0" />
+                <span>Trending</span>
+              </span>
+            )}
+            <span className="truncate text-[10px] sm:text-[11px] text-zinc-500 dark:text-zinc-400">
+              {product.offers.length}{' '}
+              {product.offers.length === 1 ? 'store' : 'stores'}
+            </span>
+          </div>
         </div>
       </div>
 

@@ -728,16 +728,30 @@ function extractModelTokens(title: string): string[] {
     .filter((tok) => tok.length >= 2 && !NOISE_WORDS.has(tok));
 }
 
-function tokenOverlapScore(a: string[], b: string[]): number {
-  if (a.length === 0 || b.length === 0) return 0;
-  const setA = new Set(a.slice(0, 6));
-  const setB = new Set(b.slice(0, 6));
+function tokenOverlapMetrics(
+  a: string[],
+  b: string[]
+): { jaccard: number; containment: number; shared: number } {
+  if (a.length === 0 || b.length === 0) {
+    return { jaccard: 0, containment: 0, shared: 0 };
+  }
+  const setA = new Set(a.slice(0, 7));
+  const setB = new Set(b.slice(0, 7));
   let intersection = 0;
   for (const tok of setA) {
     if (setB.has(tok)) intersection++;
   }
   const union = new Set([...setA, ...setB]).size;
-  return union === 0 ? 0 : intersection / union;
+  const minSize = Math.min(setA.size, setB.size);
+  return {
+    jaccard: union === 0 ? 0 : intersection / union,
+    containment: minSize === 0 ? 0 : intersection / minSize,
+    shared: intersection,
+  };
+}
+
+function tokenOverlapScore(a: string[], b: string[]): number {
+  return tokenOverlapMetrics(a, b).jaccard;
 }
 
 function deriveStoreStyle(
@@ -905,7 +919,18 @@ function groupSerperShoppingItems(params: {
         targetGroup = grp;
         break;
       }
-      if (tokenOverlapScore(tokens, grp.tokens) >= 0.45) {
+      const grpMinPrice = grp.offers[0]?.price || numericPrice;
+      const priceRatio =
+        grpMinPrice > 0 && numericPrice > 0
+          ? Math.max(grpMinPrice, numericPrice) / Math.min(grpMinPrice, numericPrice)
+          : 1;
+      if (priceRatio > 2.3) continue;
+
+      const metrics = tokenOverlapMetrics(tokens, grp.tokens);
+      if (
+        metrics.jaccard >= 0.42 ||
+        (metrics.shared >= 2 && metrics.containment >= 0.65)
+      ) {
         targetGroup = grp;
         break;
       }
@@ -1005,21 +1030,13 @@ function groupSerperShoppingItems(params: {
       grp.offers.sort((a, b) => a.price - b.price);
       const bestLive = grp.offers[0];
 
-      // Keep all distinct real live stores (show single-store trending items cleanly alongside multi-store comparisons)
+      // Keep all distinct real live stores/sellers so users can compare prices across sellers & platforms
       const distinctLive: StoreOffer[] = [];
-      const seenLiveBrands = new Set<string>();
+      const seenStoreNames = new Set<string>();
       for (const liveOffer of grp.offers) {
-        const matchedCountryStore = country.stores.find((st) =>
-          storeMatchesOffer(st.name, liveOffer.storeName, st.domain)
-        );
-        const brandKey = (
-          matchedCountryStore?.name ??
-          liveOffer.storeName.split(/\s*-\s*/)[0]
-        )
-          .toLowerCase()
-          .trim();
-        if (seenLiveBrands.has(brandKey)) continue;
-        seenLiveBrands.add(brandKey);
+        const storeKey = liveOffer.storeName.toLowerCase().trim();
+        if (seenStoreNames.has(storeKey)) continue;
+        seenStoreNames.add(storeKey);
         distinctLive.push(liveOffer);
         if (distinctLive.length >= maxOffers) break;
       }
@@ -1043,6 +1060,65 @@ function groupSerperShoppingItems(params: {
       };
     })
     .slice(0, maxGroups);
+}
+
+const TRENDING_VIRAL_TITLE_REGEX =
+  /\b(trending|viral|best\s*seller|bestseller|hot|popular|flash|limited|pro\s*max|ultra|iphone\s*1[56]|galaxy\s*s2[45]|macbook|airpods|ps5|playstation|dyson|stanley|air\s*fryer|smartwatch|rolex|nintendo)\b/i;
+
+function isTrendingSingleStoreProduct(
+  product: ProductResult,
+  originalIdx: number
+): boolean {
+  if (product.reviewCount >= 25) return true;
+  if (product.reviewCount >= 8 && product.rating >= 4.5) return true;
+  if (product.rating >= 4.6 && TRENDING_VIRAL_TITLE_REGEX.test(product.title)) {
+    return true;
+  }
+  if (originalIdx < 3 && product.rating >= 4.6 && product.reviewCount >= 1) {
+    return true;
+  }
+  return false;
+}
+
+function rankAndFilterComparisonFeed(
+  products: ProductResult[],
+  isStrictSearch = false
+): ProductResult[] {
+  const multiStore: ProductResult[] = [];
+  const trendingSingle: ProductResult[] = [];
+  const fallbackSingle: ProductResult[] = [];
+
+  for (let i = 0; i < products.length; i++) {
+    const p = products[i];
+    if (p.offers.length >= 2) {
+      multiStore.push(p);
+    } else if (isTrendingSingleStoreProduct(p, i)) {
+      trendingSingle.push({ ...p, isTrending: true });
+    } else if (isStrictSearch) {
+      fallbackSingle.push(p);
+    }
+  }
+
+  // Sort multi-store products by number of available comparison stores & customer rating
+  multiStore.sort((a, b) => {
+    if (b.offers.length !== a.offers.length) {
+      return b.offers.length - a.offers.length;
+    }
+    return b.rating - a.rating;
+  });
+
+  // Cap single-store trending products so Multi-Store Price Comparisons remain the vast majority
+  const maxTrendingSingle =
+    multiStore.length > 0
+      ? Math.max(2, Math.ceil(multiStore.length * 0.35))
+      : trendingSingle.length;
+  const limitedTrendingSingle = trendingSingle.slice(0, maxTrendingSingle);
+
+  const combined = [...multiStore, ...limitedTrendingSingle];
+  if (combined.length > 0) {
+    return combined;
+  }
+  return isStrictSearch ? fallbackSingle : [];
 }
 
 const SERPER_CACHE_FRESH_MS = 3 * 60 * 1000;
@@ -1500,13 +1576,20 @@ async function performSerperComparison(params: {
       strictExact: true,
     });
 
-    const products = rawMatched
-      .filter((p) => strictMatchesSearchQuery(p.title, cleanQuery))
-      .sort(
-        (a, b) =>
+    const filteredStrict = rawMatched.filter((p) =>
+      strictMatchesSearchQuery(p.title, cleanQuery)
+    );
+    const rankedStrict = rankAndFilterComparisonFeed(filteredStrict, true).sort(
+      (a, b) => {
+        const aMulti = a.offers.length >= 2 ? 1 : 0;
+        const bMulti = b.offers.length >= 2 ? 1 : 0;
+        if (bMulti !== aMulti) return bMulti - aMulti;
+        return (
           scoreStrictSearchMatch(b.title, cleanQuery) -
           scoreStrictSearchMatch(a.title, cleanQuery)
-      );
+        );
+      }
+    );
 
     return {
       query: cleanQuery,
@@ -1514,8 +1597,8 @@ async function performSerperComparison(params: {
       countryName: country.name,
       currency: country.currency,
       page,
-      hasMore: products.length >= (lite ? 6 : 10),
-      products,
+      hasMore: rankedStrict.length >= (lite ? 4 : 8),
+      products: rankedStrict,
       fetchedAt: new Date().toISOString(),
     };
   }
@@ -1570,8 +1653,8 @@ async function performSerperComparison(params: {
           serperPage,
           logicalPage: page,
           batchIndex: i,
-          maxGroups: lite ? 3 : 5,
-          num: lite ? 8 : 12,
+          maxGroups: lite ? 5 : 8,
+          num: lite ? 12 : 20,
           maxOffers,
           omitDelivery: lite,
         })
@@ -1588,7 +1671,7 @@ async function performSerperComparison(params: {
       }
     }
 
-    const mixedProducts = interleaveProductLists(lists);
+    const mixedProducts = rankAndFilterComparisonFeed(interleaveProductLists(lists));
     if (mixedProducts.length === 0 && firstError) {
       throw firstError;
     }
@@ -1620,8 +1703,8 @@ async function performSerperComparison(params: {
       serperPage,
       logicalPage: page,
       batchIndex: 0,
-      maxGroups: lite ? 5 : 10,
-      num: lite ? 8 : 16,
+      maxGroups: lite ? 7 : 12,
+      num: lite ? 12 : 20,
       maxOffers,
       omitDelivery: lite,
     }),
@@ -1633,8 +1716,8 @@ async function performSerperComparison(params: {
       serperPage,
       logicalPage: page,
       batchIndex: 1,
-      maxGroups: lite ? 5 : 10,
-      num: lite ? 8 : 16,
+      maxGroups: lite ? 7 : 12,
+      num: lite ? 12 : 20,
       maxOffers,
       omitDelivery: lite,
     }),
@@ -1650,7 +1733,7 @@ async function performSerperComparison(params: {
     }
   }
 
-  const products = interleaveProductLists(lists);
+  const products = rankAndFilterComparisonFeed(interleaveProductLists(lists));
   if (products.length === 0 && firstError) {
     throw firstError;
   }
