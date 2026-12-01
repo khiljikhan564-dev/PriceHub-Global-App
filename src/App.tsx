@@ -39,6 +39,12 @@ import {
   writeCachedFeed,
 } from './utils/networkAndCache';
 import {
+  getTavilyDailyQuotaStatus,
+  read7DaySearchCache,
+  recordTavilyDailyCall,
+  write7DaySearchCache,
+} from './utils/tavilyQuotaAndCache';
+import {
   buildServerPreferenceHint,
   loadTasteProfile,
   rankSmartFeed,
@@ -633,6 +639,7 @@ export default function App() {
   const isLiteModeRef = useRef<boolean>(isLiteMode);
   isLiteModeRef.current = isLiteMode;
   const activeFeedSigRef = useRef<string>('');
+  const isManualSearchRef = useRef<boolean>(false);
 
   const AUTO_LIVE_REFRESH_MS = 5 * 60 * 1000; // 300,000 ms
   const lastLiveRefreshAtRef = useRef<number>(Date.now());
@@ -650,10 +657,12 @@ export default function App() {
       silent?: boolean;
       pullRefresh?: boolean;
       liveRefresh?: boolean;
+      userSearch?: boolean;
     }) => {
       const isAppend = Boolean(opts.append);
       const isPullRefresh = Boolean(opts.pullRefresh);
       const isLiveRefresh = Boolean(opts.liveRefresh) || isPullRefresh;
+      const isUserSearch = Boolean(opts.userSearch) && !isAppend;
       const targetCurrency = effectiveCurrencyRef.current;
       const currencyMeta = effectiveCountryRef.current;
       const cleanQuery = sanitizeSearchQuery(opts.query);
@@ -723,8 +732,40 @@ export default function App() {
 
       try {
         let data: SearchResponse | null = null;
+        let fromLocal7dCache = false;
 
-        if (!isLocalFallbackToken(opts.token)) {
+        // Check 7-day search cache first for manual searches (0 API credits)
+        if (cleanQuery && !isAppend && opts.pageNum === 1 && !isPullRefresh) {
+          const hit7d = read7DaySearchCache(cleanQuery, currencyMeta);
+          if (hit7d && hit7d.products.length > 0) {
+            fromLocal7dCache = true;
+            const qNow = getTavilyDailyQuotaStatus();
+            data = {
+              query: cleanQuery,
+              countryCode: currencyMeta.code,
+              countryName: currencyMeta.name,
+              currency: currencyMeta.currency,
+              page: 1,
+              hasMore: true,
+              products: hit7d.products,
+              fetchedAt: hit7d.fetchedAt,
+              diagnostics: {
+                provider: 'cache_7d',
+                cacheHit: true,
+                tavilyUsedToday: qNow.used,
+                tavilyDailyCap: qNow.cap,
+              },
+            };
+          }
+        }
+
+        const allowServerTavily =
+          !cleanQuery ||
+          !isUserSearch ||
+          opts.pageNum > 1 ||
+          getTavilyDailyQuotaStatus().canCall;
+
+        if (!data && !isLocalFallbackToken(opts.token)) {
           try {
             const res = await fetch('/api/compare', {
               method: 'POST',
@@ -742,6 +783,7 @@ export default function App() {
                 page: opts.pageNum,
                 lite: Boolean(opts.lite),
                 liveRefresh: isLiveRefresh,
+                userSearch: isUserSearch && allowServerTavily,
                 targetCurrency,
                 excludeKeys,
                 preferenceProfile: buildServerPreferenceHint(tasteProfileRef.current),
@@ -776,7 +818,7 @@ export default function App() {
           return;
         }
 
-        // Direct browser-side Serper / Gemini + built-in rich catalog fallback (works on Netlify & offline)
+        // Direct browser-side free RSS Home feed / capped Tavily Search + built-in catalog fallback
         if (!data || !Array.isArray(data.products) || data.products.length === 0) {
           data = await fetchDirectClientShopping({
             query: cleanQuery,
@@ -785,6 +827,7 @@ export default function App() {
             language: opts.lang,
             page: opts.pageNum,
             lite: Boolean(opts.lite),
+            userSearch: isUserSearch,
           });
         }
 
@@ -792,11 +835,36 @@ export default function App() {
           return;
         }
 
+        if (
+          data?.diagnostics?.provider === 'tavily' &&
+          typeof data.diagnostics.tavilyUsedToday === 'number'
+        ) {
+          recordTavilyDailyCall(data.diagnostics.tavilyUsedToday);
+        }
+
+        if (data?.diagnostics?.message) {
+          console.warn(
+            `[${data.diagnostics.provider === 'tavily' || data.diagnostics.provider === 'tavily_capped' || data.diagnostics.provider === 'tavily_unconfigured' ? 'Tavily Search' : 'Shopping Feed'}] ${
+              data.diagnostics.status ? `HTTP ${data.diagnostics.status}: ` : ''
+            }${data.diagnostics.message} — keeping comparison catalog active.`
+          );
+        }
+
         const incomingRaw = Array.isArray(data.products) ? data.products : [];
         const incoming = incomingRaw
           .map((p) => enrichProductStoreComparisons(p, currencyMeta))
           .filter((p) => Array.isArray(p.offers) && p.offers.length >= 1);
         const fetchedAt = data.fetchedAt ?? new Date().toISOString();
+
+        if (
+          cleanQuery &&
+          !isAppend &&
+          opts.pageNum === 1 &&
+          incoming.length > 0 &&
+          !fromLocal7dCache
+        ) {
+          write7DaySearchCache(cleanQuery, currencyMeta, incoming, fetchedAt);
+        }
 
         if (isAppend) {
           const existingTitles = productsRef.current.map((p) => p.title);
@@ -883,7 +951,8 @@ export default function App() {
             const markedBrandNew = brandNew.map((item) => ({
               ...item,
               freshnessTier: 'new_minutes' as const,
-              isNewListing: true,
+              isNewListing: !cleanQuery || Boolean(item.isNewListing),
+              badgeLabel: item.badgeLabel || (!cleanQuery ? 'New Deal' : undefined),
             }));
 
             const mergedResult = dedupeProductsWithKeys([
@@ -924,6 +993,9 @@ export default function App() {
               fetchedAt,
               hasMore: Boolean(data.hasMore),
             });
+            if (cleanQuery) {
+              write7DaySearchCache(cleanQuery, currencyMeta, uniqueInitial, fetchedAt);
+            }
           }
         }
       } catch (err: unknown) {
@@ -1013,6 +1085,9 @@ export default function App() {
     setPage(1);
     setHasMore(true);
 
+    const pendingManualSearch = isManualSearchRef.current;
+    isManualSearchRef.current = false;
+
     const cacheKey = buildFeedCacheKey({
       countryCode,
       currency: effectiveCountry.currency,
@@ -1034,6 +1109,19 @@ export default function App() {
       setIsLoading(false);
       setIsPullRefreshing(false);
       setPullDistance(0);
+      if (!activeSearchQuery || pendingManualSearch) {
+        fetchLiveShopping({
+          query: activeSearchQuery,
+          country: countryCode,
+          category: activeCategory,
+          lang: language,
+          pageNum: 1,
+          token: sessionToken,
+          lite: isLiteModeRef.current,
+          silent: true,
+          userSearch: pendingManualSearch,
+        });
+      }
       return () => {
         active = false;
       };
@@ -1079,6 +1167,17 @@ export default function App() {
         setIsLoading(false);
         setIsPullRefreshing(false);
         setPullDistance(0);
+        fetchLiveShopping({
+          query: activeSearchQuery,
+          country: countryCode,
+          category: activeCategory,
+          lang: language,
+          pageNum: 1,
+          token: sessionToken,
+          lite: isLiteModeRef.current,
+          silent: true,
+          userSearch: pendingManualSearch,
+        });
         return;
       }
 
@@ -1091,6 +1190,7 @@ export default function App() {
         token: sessionToken,
         lite: isLiteModeRef.current,
         silent: instantDeduped.unique.length > 0,
+        userSearch: pendingManualSearch,
       });
     })();
 
@@ -1440,9 +1540,11 @@ export default function App() {
         pageNum: 1,
         token: session.token,
         lite: isLiteMode,
+        userSearch: true,
       });
       return;
     }
+    isManualSearchRef.current = true;
     setActiveSearchQuery(clean);
   };
 
@@ -2087,11 +2189,6 @@ export default function App() {
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2 shrink-0">
-                    <span className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/70 text-[11px] font-semibold text-emerald-800 dark:text-emerald-300 shrink-0">
-                      <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse shrink-0" />
-                      <span>{t.liveFeedBanner}</span>
-                    </span>
-
                     <button
                       type="button"
                       onClick={triggerPullRefresh}

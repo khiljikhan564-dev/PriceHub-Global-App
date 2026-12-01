@@ -142,10 +142,10 @@ export const ProductCard: React.FC<ProductCardProps> = ({
         ref={imageBoxRef}
         className="relative h-36 sm:h-48 w-full bg-white overflow-hidden border-b border-zinc-100 dark:border-zinc-800 flex items-center justify-center p-2.5 sm:p-4"
       >
-        {/* Top-Left Subtle Just Added / Flash Sale / Deal Savings Label (never stacked) */}
-        {isJustAdded ? (
+        {/* Top-Left Subtle New Deal / Just Added / Flash Sale / Deal Savings Label (never stacked) */}
+        {product.badgeLabel || isJustAdded ? (
           <span className="badge-amazon-amber absolute top-2 start-2 z-20 px-1.5 sm:px-2 py-0.5 rounded text-[10px] font-extrabold tracking-tight">
-            {t.justAdded}
+            {product.badgeLabel || t.justAdded}
             {savingsPct >= 5 ? ` · -${savingsPct}%` : ''}
           </span>
         ) : product.isFlashSale && savingsPct >= 10 ? (

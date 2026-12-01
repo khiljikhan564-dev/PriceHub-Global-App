@@ -84,6 +84,8 @@ export interface ProductResult {
   listedAt?: string;
   freshnessTier?: 'new_minutes' | 'new_hours' | 'recent_days' | 'catalog';
   isNewListing?: boolean;
+  badgeLabel?: string;
+  sourceType?: 'rss' | 'tavily' | 'catalog';
 }
 
 export interface SearchResponse {
@@ -95,6 +97,14 @@ export interface SearchResponse {
   hasMore: boolean;
   products: ProductResult[];
   fetchedAt: string;
+  diagnostics?: {
+    provider: string;
+    status?: number;
+    message?: string;
+    cacheHit?: boolean;
+    tavilyUsedToday?: number;
+    tavilyDailyCap?: number;
+  };
 }
 
 export type PaymentMethod =

@@ -2,7 +2,7 @@ import type { CountryInfo, StoreMeta } from '../types';
 
 const STORE_CATALOG: Record<string, StoreMeta> = {
   amazon_us: {
-    name: 'Amazon',
+    name: 'Amazon.com',
     domain: 'amazon.com',
     searchUrlTemplate: 'https://www.amazon.com/s?k={q}',
     color: '#FF9900',
@@ -29,6 +29,27 @@ const STORE_CATALOG: Record<string, StoreMeta> = {
     color: '#E53238',
     shortCode: 'EB',
   },
+  ebay_us: {
+    name: 'eBay.com',
+    domain: 'ebay.com',
+    searchUrlTemplate: 'https://www.ebay.com/sch/i.html?_nkw={q}',
+    color: '#E53238',
+    shortCode: 'EB',
+  },
+  ebay_uk: {
+    name: 'eBay.co.uk',
+    domain: 'ebay.co.uk',
+    searchUrlTemplate: 'https://www.ebay.co.uk/sch/i.html?_nkw={q}',
+    color: '#E53238',
+    shortCode: 'EB',
+  },
+  amazon_global: {
+    name: 'Amazon',
+    domain: 'amazon.com',
+    searchUrlTemplate: 'https://www.amazon.com/s?k={q}',
+    color: '#FF9900',
+    shortCode: 'AZ',
+  },
   target: {
     name: 'Target',
     domain: 'target.com',
@@ -44,14 +65,14 @@ const STORE_CATALOG: Record<string, StoreMeta> = {
     shortCode: 'DZ',
   },
   priceoye: {
-    name: 'PriceOye',
+    name: 'PriceOye.pk',
     domain: 'priceoye.pk',
     searchUrlTemplate: 'https://priceoye.pk/search?q={q}',
-    color: '#48AFFF',
+    color: '#0284C7',
     shortCode: 'PO',
   },
   telemart: {
-    name: 'Telemart',
+    name: 'Telemart.pk',
     domain: 'telemart.pk',
     searchUrlTemplate: 'https://www.telemart.pk/search?q={q}',
     color: '#1E3A8A',
@@ -79,7 +100,7 @@ const STORE_CATALOG: Record<string, StoreMeta> = {
     shortCode: 'AB',
   },
   noon_ae: {
-    name: 'Noon',
+    name: 'Noon.com',
     domain: 'noon.com',
     searchUrlTemplate: 'https://www.noon.com/uae-en/search/?q={q}',
     color: '#FEEE00',
@@ -114,7 +135,7 @@ const STORE_CATALOG: Record<string, StoreMeta> = {
     shortCode: 'AZ',
   },
   noon_sa: {
-    name: 'Noon KSA',
+    name: 'Noon.com',
     domain: 'noon.com',
     searchUrlTemplate: 'https://www.noon.com/saudi-en/search/?q={q}',
     color: '#FEEE00',
@@ -135,7 +156,7 @@ const STORE_CATALOG: Record<string, StoreMeta> = {
     shortCode: 'EX',
   },
   amazon_uk: {
-    name: 'Amazon UK',
+    name: 'Amazon.co.uk',
     domain: 'amazon.co.uk',
     searchUrlTemplate: 'https://www.amazon.co.uk/s?k={q}',
     color: '#FF9900',
@@ -175,6 +196,13 @@ const STORE_CATALOG: Record<string, StoreMeta> = {
     searchUrlTemplate: 'https://www.flipkart.com/search?q={q}',
     color: '#2874F0',
     shortCode: 'FK',
+  },
+  myntra: {
+    name: 'Myntra',
+    domain: 'myntra.com',
+    searchUrlTemplate: 'https://www.myntra.com/{slug}',
+    color: '#FF3F6C',
+    shortCode: 'MY',
   },
   croma: {
     name: 'Croma',
@@ -374,78 +402,37 @@ const STORE_CATALOG: Record<string, StoreMeta> = {
   },
 };
 
+const GLOBAL_FALLBACK_STORES: StoreMeta[] = [
+  STORE_CATALOG.amazon_global,
+  STORE_CATALOG.aliexpress,
+  STORE_CATALOG.ebay,
+];
+
 const REGION_STORES: Record<CountryInfo['region'], StoreMeta[]> = {
-  south_asia: [
-    STORE_CATALOG.daraz_pk,
-    STORE_CATALOG.priceoye,
-    STORE_CATALOG.telemart,
-    STORE_CATALOG.aliexpress,
-    STORE_CATALOG.alibaba,
-    STORE_CATALOG.amazon_us,
-  ],
+  south_asia: GLOBAL_FALLBACK_STORES,
   north_america: [
     STORE_CATALOG.amazon_us,
     STORE_CATALOG.walmart,
     STORE_CATALOG.bestbuy,
-    STORE_CATALOG.ebay,
-    STORE_CATALOG.target,
+    STORE_CATALOG.ebay_us,
   ],
   middle_east: [
     STORE_CATALOG.noon_ae,
     STORE_CATALOG.amazon_ae,
     STORE_CATALOG.sharafdg,
-    STORE_CATALOG.carrefour_ae,
-    STORE_CATALOG.alibaba,
   ],
   uk: [
     STORE_CATALOG.amazon_uk,
     STORE_CATALOG.argos,
     STORE_CATALOG.currys,
-    STORE_CATALOG.ebay,
-    STORE_CATALOG.alibaba,
+    STORE_CATALOG.ebay_uk,
   ],
-  europe: [
-    STORE_CATALOG.amazon_de,
-    STORE_CATALOG.mediamarkt,
-    STORE_CATALOG.fnac,
-    STORE_CATALOG.ebay,
-    STORE_CATALOG.alibaba,
-  ],
-  east_asia: [
-    STORE_CATALOG.amazon_jp,
-    STORE_CATALOG.rakuten,
-    STORE_CATALOG.jd,
-    STORE_CATALOG.aliexpress,
-    STORE_CATALOG.alibaba,
-  ],
-  southeast_asia: [
-    STORE_CATALOG.shopee,
-    STORE_CATALOG.lazada,
-    STORE_CATALOG.aliexpress,
-    STORE_CATALOG.alibaba,
-    STORE_CATALOG.amazon_us,
-  ],
-  latin_america: [
-    STORE_CATALOG.mercadolibre,
-    STORE_CATALOG.amazon_us,
-    STORE_CATALOG.walmart,
-    STORE_CATALOG.aliexpress,
-    STORE_CATALOG.alibaba,
-  ],
-  africa: [
-    STORE_CATALOG.jumia,
-    STORE_CATALOG.takealot,
-    STORE_CATALOG.amazon_us,
-    STORE_CATALOG.aliexpress,
-    STORE_CATALOG.alibaba,
-  ],
-  oceania: [
-    STORE_CATALOG.amazon_au,
-    STORE_CATALOG.jbhifi,
-    STORE_CATALOG.ebay,
-    STORE_CATALOG.aliexpress,
-    STORE_CATALOG.alibaba,
-  ],
+  europe: GLOBAL_FALLBACK_STORES,
+  east_asia: GLOBAL_FALLBACK_STORES,
+  southeast_asia: GLOBAL_FALLBACK_STORES,
+  latin_america: GLOBAL_FALLBACK_STORES,
+  africa: GLOBAL_FALLBACK_STORES,
+  oceania: GLOBAL_FALLBACK_STORES,
 };
 
 const COUNTRY_OVERRIDES: Record<string, StoreMeta[]> = {
@@ -454,44 +441,34 @@ const COUNTRY_OVERRIDES: Record<string, StoreMeta[]> = {
     STORE_CATALOG.priceoye,
     STORE_CATALOG.telemart,
     STORE_CATALOG.aliexpress,
-    STORE_CATALOG.alibaba,
-    STORE_CATALOG.amazon_us,
   ],
   US: [
     STORE_CATALOG.amazon_us,
     STORE_CATALOG.walmart,
     STORE_CATALOG.bestbuy,
-    STORE_CATALOG.ebay,
-    STORE_CATALOG.target,
+    STORE_CATALOG.ebay_us,
   ],
   AE: [
     STORE_CATALOG.noon_ae,
     STORE_CATALOG.amazon_ae,
     STORE_CATALOG.sharafdg,
-    STORE_CATALOG.carrefour_ae,
-    STORE_CATALOG.alibaba,
   ],
   SA: [
     STORE_CATALOG.noon_sa,
     STORE_CATALOG.amazon_sa,
-    STORE_CATALOG.jarir,
-    STORE_CATALOG.extra_sa,
-    STORE_CATALOG.alibaba,
+    STORE_CATALOG.sharafdg,
   ],
   GB: [
     STORE_CATALOG.amazon_uk,
     STORE_CATALOG.argos,
     STORE_CATALOG.currys,
-    STORE_CATALOG.johnlewis,
-    STORE_CATALOG.ebay,
-    STORE_CATALOG.alibaba,
+    STORE_CATALOG.ebay_uk,
   ],
   IN: [
     STORE_CATALOG.amazon_in,
     STORE_CATALOG.flipkart,
+    STORE_CATALOG.myntra,
     STORE_CATALOG.croma,
-    STORE_CATALOG.reliancedigital,
-    STORE_CATALOG.alibaba,
   ],
   DE: [
     STORE_CATALOG.amazon_de,

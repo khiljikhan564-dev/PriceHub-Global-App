@@ -388,6 +388,14 @@ export function rankSmartFeed(
     validPrices.length > 0
       ? validPrices[Math.floor(validPrices.length / 2)]
       : 100;
+  const budgetCutoff =
+    validPrices.length >= 6
+      ? validPrices[Math.floor(validPrices.length * 0.4)]
+      : medianPrice * 0.85;
+  const midCutoff =
+    validPrices.length >= 6
+      ? validPrices[Math.floor(validPrices.length * 0.72)]
+      : medianPrice * 1.45;
 
   const maxCatScore = Math.max(
     1,
@@ -396,86 +404,99 @@ export function rankSmartFeed(
 
   const scored = unique.map((product, originalIdx) => {
     let score = 0;
+    const price = product.bestPrice;
+    const ratio =
+      medianPrice > 0 && price > 0 ? price / medianPrice : 1;
 
-    // -1. Freshness priority: newly uploaded products (minutes/hours) rank at the top,
-    // followed seamlessly by recent 2-3 day popular items and full catalog fill
-    if (product.freshnessTier === 'new_minutes' || product.isNewListing) {
-      score += product.freshnessTier === 'new_minutes' ? 68 : 48;
-    } else if (product.freshnessTier === 'new_hours') {
-      score += 48;
-    } else if (product.freshnessTier === 'recent_days') {
-      score += 20;
+    // On initial Home screen, stratify clearly by price band first:
+    // Band 0 (Cheapest / Budget deals) at top -> Band 1 (Mid-range) in middle -> Band 2 (Higher-priced) deeper down
+    if (options?.isDefaultHome) {
+      const priceTierRank =
+        price <= budgetCutoff
+          ? 240
+          : price <= midCutoff
+            ? 120
+            : 0;
+      score += priceTierRank;
+
+      // Within each price tier, prioritize newly added products first, followed smoothly by 3-7 day popular deals
+      if (product.freshnessTier === 'new_minutes') {
+        score += 38;
+      } else if (product.freshnessTier === 'new_hours' || product.isNewListing) {
+        score += 26;
+      } else if (product.freshnessTier === 'recent_days') {
+        score += 12;
+      }
+
+      // Cheapest-first nudge inside the same price tier
+      score += Math.max(0, 24 - Math.min(24, ratio * 12));
+    } else {
+      if (product.freshnessTier === 'new_minutes' || product.isNewListing) {
+        score += product.freshnessTier === 'new_minutes' ? 68 : 48;
+      } else if (product.freshnessTier === 'new_hours') {
+        score += 48;
+      } else if (product.freshnessTier === 'recent_days') {
+        score += 20;
+      }
+
+      if (taste.priceTier === 'premium') {
+        if (ratio >= 1.25) {
+          score += 36 + Math.min(8, (ratio - 1.25) * 6);
+        } else if (ratio >= 0.95) {
+          score += 22;
+        } else if (ratio >= 0.65) {
+          score += 9;
+        } else {
+          score += 1;
+        }
+      } else if (taste.priceTier === 'mid') {
+        const dist = Math.abs(ratio - 1.05);
+        score += Math.max(4, 34 - dist * 20);
+      } else {
+        if (ratio <= 0.55) {
+          score += 44;
+        } else if (ratio <= 0.78) {
+          score += 36;
+        } else if (ratio <= 1.05) {
+          score += 24;
+        } else if (ratio <= 1.45) {
+          score += 12;
+        } else {
+          score += 2;
+        }
+      }
     }
 
-    // 0. Multi-Store Comparison Bonus (2+ verified stores rank strongly above 1 verified store)
+    // Multi-Store Comparison Bonus (2+ verified stores rank above single-store items within their tier)
     score +=
       product.offers.length >= 2
-        ? 80 + Math.min(18, (product.offers.length - 1) * 6)
-        : 32;
+        ? 22 + Math.min(8, (product.offers.length - 1) * 3)
+        : 6;
 
-    // 1. Trending, Flash Sales & Discount Value Score (0..48 pts)
+    // Flash Sales, Discount Value & Rating Boost
     const offerPrices = product.offers.map((o) => o.price).filter((p) => p > 0);
-    const maxOffer = offerPrices.length > 0 ? Math.max(...offerPrices) : product.bestPrice;
+    const maxOffer = offerPrices.length > 0 ? Math.max(...offerPrices) : price;
     const spreadRatio =
-      maxOffer > product.bestPrice && maxOffer > 0
-        ? (maxOffer - product.bestPrice) / maxOffer
+      maxOffer > price && maxOffer > 0
+        ? (maxOffer - price) / maxOffer
         : 0;
-    score += Math.min(12, spreadRatio * 120);
+    score += Math.min(8, spreadRatio * 80);
 
     if (typeof product.discountPercent === 'number' && product.discountPercent > 0) {
-      score += Math.min(28, product.discountPercent * 0.55);
+      score += Math.min(16, product.discountPercent * 0.35);
     }
     if (product.isFlashSale) {
-      score += options?.isDefaultHome ? 22 : 10;
+      score += 10;
     }
 
-    const ratingBoost = Math.max(0, (product.rating - 3.5) * 4);
+    const ratingBoost = Math.max(0, (product.rating - 3.5) * 3);
     const velocityBoost = Math.min(
-      8,
-      Math.log10(Math.max(1, product.reviewCount) + 1) * 2.4
+      6,
+      Math.log10(Math.max(1, product.reviewCount) + 1) * 1.8
     );
     score += ratingBoost + velocityBoost;
 
-    if (/\b(sale|deal|discount|new|2025|2026|pro|edition|bundle)\b/i.test(product.title)) {
-      score += 5;
-    }
-
-    // 2. Adaptive Price Tier Score (0..44 pts)
-    const ratio =
-      medianPrice > 0 && product.bestPrice > 0
-        ? product.bestPrice / medianPrice
-        : 1;
-
-    if (taste.priceTier === 'premium' && !options?.isDefaultHome) {
-      // User skipped budget items or clicked higher-end products -> boost premium/expensive products
-      if (ratio >= 1.25) {
-        score += 36 + Math.min(8, (ratio - 1.25) * 6);
-      } else if (ratio >= 0.95) {
-        score += 22;
-      } else if (ratio >= 0.65) {
-        score += 9;
-      } else {
-        score += 1;
-      }
-    } else if (taste.priceTier === 'mid' && !options?.isDefaultHome) {
-      const dist = Math.abs(ratio - 1.05);
-      score += Math.max(4, 34 - dist * 20);
-    } else {
-      // Default on Home/Start screen: prioritize cheapest & highest-discount deals first
-      if (ratio <= 0.55) {
-        score += 44;
-      } else if (ratio <= 0.78) {
-        score += 36;
-      } else if (ratio <= 1.05) {
-        score += 24;
-      } else if (ratio <= 1.45) {
-        score += 12;
-      } else {
-        score += 2;
-      }
-    }
-
-    // 3. Browsing Interest & Category Affinity Score (0..32 pts)
+    // Browsing Interest & Category Affinity Score (light within price tier so cheap items still lead Home)
     if (taste.totalInteractions > 0) {
       const productCats = inferCategoriesFromText(product.title);
       let bestCatAffinity = 0;
@@ -485,21 +506,16 @@ export function rankSmartFeed(
           bestCatAffinity = normalized;
         }
       }
-      score += bestCatAffinity * 22;
+      score += bestCatAffinity * (options?.isDefaultHome ? 8 : 22);
 
       const lowerTitle = product.title.toLowerCase();
       let kwBoost = 0;
       for (const [kw, kwWeight] of Object.entries(taste.keywordWeights)) {
         if (lowerTitle.includes(kw)) {
-          kwBoost += Math.min(5, kwWeight);
+          kwBoost += Math.min(4, kwWeight);
         }
       }
-      score += Math.min(12, kwBoost);
-    }
-
-    // Preserve light organic freshness tie-breaker
-    if (options?.isDefaultHome) {
-      score += Math.max(0, 3 - originalIdx * 0.08);
+      score += Math.min(options?.isDefaultHome ? 5 : 12, kwBoost);
     }
 
     return { product, score, originalIdx };

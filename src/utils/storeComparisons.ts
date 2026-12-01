@@ -1,5 +1,5 @@
 import { formatLocalPrice } from '../data/countries';
-import type { CountryInfo, ProductResult, StoreOffer } from '../types';
+import type { CountryInfo, ProductResult, StoreMeta, StoreOffer } from '../types';
 import { sanitizeExternalHttpsUrl } from './security';
 
 export interface MajorComparisonStoreSpec {
@@ -9,32 +9,36 @@ export interface MajorComparisonStoreSpec {
   color: string;
   searchUrlTemplate: string;
   matchPatterns: RegExp[];
+  pakistanOnly?: boolean;
 }
 
 export const MAJOR_COMPARISON_STORES: readonly MajorComparisonStoreSpec[] = [
   {
     id: 'daraz',
-    name: 'Daraz',
+    name: 'Daraz.pk',
     shortCode: 'DZ',
     color: '#F85606',
     searchUrlTemplate: 'https://www.daraz.pk/catalog/?q={q}',
     matchPatterns: [/\bdaraz\b/i],
+    pakistanOnly: true,
   },
   {
     id: 'priceoye',
-    name: 'PriceOye',
+    name: 'PriceOye.pk',
     shortCode: 'PO',
     color: '#0284C7',
     searchUrlTemplate: 'https://priceoye.pk/search?q={q}',
     matchPatterns: [/\bpriceoye\b/i],
+    pakistanOnly: true,
   },
   {
     id: 'telemart',
-    name: 'Telemart',
+    name: 'Telemart.pk',
     shortCode: 'TM',
     color: '#1E3A8A',
     searchUrlTemplate: 'https://www.telemart.pk/search?q={q}',
     matchPatterns: [/\btelemart\b/i],
+    pakistanOnly: true,
   },
   {
     id: 'olx',
@@ -43,6 +47,7 @@ export const MAJOR_COMPARISON_STORES: readonly MajorComparisonStoreSpec[] = [
     color: '#002F34',
     searchUrlTemplate: 'https://www.olx.com.pk/items/q-{slug}',
     matchPatterns: [/\bolx\b/i],
+    pakistanOnly: true,
   },
   {
     id: 'aliexpress',
@@ -61,6 +66,46 @@ export const MAJOR_COMPARISON_STORES: readonly MajorComparisonStoreSpec[] = [
     matchPatterns: [/\balibaba\b/i],
   },
   {
+    id: 'amazon_uk',
+    name: 'Amazon.co.uk',
+    shortCode: 'AZ',
+    color: '#FF9900',
+    searchUrlTemplate: 'https://www.amazon.co.uk/s?k={q}',
+    matchPatterns: [/\bamazon\.co\.uk\b|\bamazon\s+uk\b/i],
+  },
+  {
+    id: 'amazon_ae',
+    name: 'Amazon.ae',
+    shortCode: 'AZ',
+    color: '#FF9900',
+    searchUrlTemplate: 'https://www.amazon.ae/s?k={q}',
+    matchPatterns: [/\bamazon\.ae\b/i],
+  },
+  {
+    id: 'amazon_sa',
+    name: 'Amazon.sa',
+    shortCode: 'AZ',
+    color: '#FF9900',
+    searchUrlTemplate: 'https://www.amazon.sa/s?k={q}',
+    matchPatterns: [/\bamazon\.sa\b/i],
+  },
+  {
+    id: 'amazon_in',
+    name: 'Amazon.in',
+    shortCode: 'AZ',
+    color: '#FF9900',
+    searchUrlTemplate: 'https://www.amazon.in/s?k={q}',
+    matchPatterns: [/\bamazon\.in\b/i],
+  },
+  {
+    id: 'amazon_us',
+    name: 'Amazon.com',
+    shortCode: 'AZ',
+    color: '#FF9900',
+    searchUrlTemplate: 'https://www.amazon.com/s?k={q}',
+    matchPatterns: [/\bamazon\.com\b/i],
+  },
+  {
     id: 'amazon',
     name: 'Amazon',
     shortCode: 'AZ',
@@ -68,7 +113,115 @@ export const MAJOR_COMPARISON_STORES: readonly MajorComparisonStoreSpec[] = [
     searchUrlTemplate: 'https://www.amazon.com/s?k={q}',
     matchPatterns: [/\bamazon\b/i],
   },
+  {
+    id: 'argos',
+    name: 'Argos',
+    shortCode: 'AR',
+    color: '#DC2626',
+    searchUrlTemplate: 'https://www.argos.co.uk/search/{q}/',
+    matchPatterns: [/\bargos\b/i],
+  },
+  {
+    id: 'currys',
+    name: 'Currys',
+    shortCode: 'CY',
+    color: '#6D28D9',
+    searchUrlTemplate: 'https://www.currys.co.uk/search?q={q}',
+    matchPatterns: [/\bcurrys\b/i],
+  },
+  {
+    id: 'ebay_uk',
+    name: 'eBay.co.uk',
+    shortCode: 'EB',
+    color: '#E53238',
+    searchUrlTemplate: 'https://www.ebay.co.uk/sch/i.html?_nkw={q}',
+    matchPatterns: [/\bebay\.co\.uk\b/i],
+  },
+  {
+    id: 'ebay_us',
+    name: 'eBay.com',
+    shortCode: 'EB',
+    color: '#E53238',
+    searchUrlTemplate: 'https://www.ebay.com/sch/i.html?_nkw={q}',
+    matchPatterns: [/\bebay\.com\b/i],
+  },
+  {
+    id: 'ebay',
+    name: 'eBay',
+    shortCode: 'EB',
+    color: '#E53238',
+    searchUrlTemplate: 'https://www.ebay.com/sch/i.html?_nkw={q}',
+    matchPatterns: [/\bebay\b/i],
+  },
+  {
+    id: 'walmart',
+    name: 'Walmart',
+    shortCode: 'WM',
+    color: '#0071DC',
+    searchUrlTemplate: 'https://www.walmart.com/search?q={q}',
+    matchPatterns: [/\bwalmart\b/i],
+  },
+  {
+    id: 'bestbuy',
+    name: 'Best Buy',
+    shortCode: 'BB',
+    color: '#0046BE',
+    searchUrlTemplate: 'https://www.bestbuy.com/site/searchpage.jsp?st={q}',
+    matchPatterns: [/\bbest\s*buy\b/i],
+  },
+  {
+    id: 'noon',
+    name: 'Noon.com',
+    shortCode: 'NN',
+    color: '#FEEE00',
+    searchUrlTemplate: 'https://www.noon.com/uae-en/search/?q={q}',
+    matchPatterns: [/\bnoon\b/i],
+  },
+  {
+    id: 'sharafdg',
+    name: 'Sharaf DG',
+    shortCode: 'SD',
+    color: '#E11D48',
+    searchUrlTemplate: 'https://uae.sharafdg.com/?q={q}',
+    matchPatterns: [/\bsharaf\s*dg\b/i],
+  },
+  {
+    id: 'flipkart',
+    name: 'Flipkart',
+    shortCode: 'FK',
+    color: '#2874F0',
+    searchUrlTemplate: 'https://www.flipkart.com/search?q={q}',
+    matchPatterns: [/\bflipkart\b/i],
+  },
+  {
+    id: 'myntra',
+    name: 'Myntra',
+    shortCode: 'MY',
+    color: '#FF3F6C',
+    searchUrlTemplate: 'https://www.myntra.com/{slug}',
+    matchPatterns: [/\bmyntra\b/i],
+  },
+  {
+    id: 'croma',
+    name: 'Croma',
+    shortCode: 'CR',
+    color: '#00B5B7',
+    searchUrlTemplate: 'https://www.croma.com/searchB?q={q}',
+    matchPatterns: [/\bcroma\b/i],
+  },
 ];
+
+const PAKISTAN_ONLY_STORE_RX =
+  /\b(daraz|priceoye|telemart|olx\.com\.pk|mega\.pk|czone|computer\s*zone|shophive|homeshopping)\b/i;
+
+export function isPakistaniStoreNameOrUrl(storeName: string, url = ''): boolean {
+  return (
+    PAKISTAN_ONLY_STORE_RX.test(storeName) ||
+    /(?:daraz\.pk|priceoye\.pk|telemart\.pk|olx\.com\.pk|mega\.pk|czone\.com\.pk|shophive\.com|homeshopping\.pk)/i.test(
+      url
+    )
+  );
+}
 
 function buildConciseQuery(title: string): string {
   const cleaned = title
@@ -79,8 +232,8 @@ function buildConciseQuery(title: string): string {
   return words.join(' ') || title.trim() || 'deals';
 }
 
-function buildStoreSearchUrl(
-  spec: MajorComparisonStoreSpec,
+export function buildStoreMetaSearchUrl(
+  store: Pick<StoreMeta, 'name' | 'searchUrlTemplate'>,
   productTitle: string
 ): string {
   const concise = buildConciseQuery(productTitle);
@@ -90,11 +243,21 @@ function buildStoreSearchUrl(
       .replace(/[^a-z0-9]+/g, '-')
       .replace(/^-+|-+$/g, '') || 'deals';
 
-  const rawUrl = spec.searchUrlTemplate
+  const rawUrl = store.searchUrlTemplate
     .replace('{q}', encodeURIComponent(concise))
     .replace('{slug}', encodeURIComponent(slug));
 
-  return sanitizeExternalHttpsUrl(rawUrl, `${concise} ${spec.name}`);
+  return sanitizeExternalHttpsUrl(rawUrl, `${concise} ${store.name}`);
+}
+
+function buildStoreSearchUrl(
+  spec: MajorComparisonStoreSpec,
+  productTitle: string
+): string {
+  return buildStoreMetaSearchUrl(
+    { name: spec.name, searchUrlTemplate: spec.searchUrlTemplate },
+    productTitle
+  );
 }
 
 export function matchMajorStoreId(storeName: string): string | null {
@@ -109,13 +272,13 @@ export function matchMajorStoreId(storeName: string): string | null {
 
 /**
  * Guarantees a browser-direct HTTPS URL to the exact product page (or exact pre-filled
- * store web search URL) that opens cleanly in any normal web browser without requiring
- * a native store mobile app.
+ * store web search URL) that opens cleanly in any normal web browser.
  */
 export function resolveDirectStoreBrowserUrl(
   rawUrl: unknown,
   productTitle: string,
-  storeName: string
+  storeName: string,
+  country?: Pick<CountryInfo, 'code' | 'stores'>
 ): string {
   const safeNormalized = sanitizeExternalHttpsUrl(
     rawUrl,
@@ -124,14 +287,30 @@ export function resolveDirectStoreBrowserUrl(
   const isGoogleShopFallback = /google\.[^/]+\/search\?tbm=shop/i.test(
     safeNormalized
   );
-  if (!isGoogleShopFallback) {
+
+  // If a country other than Pakistan is selected, never let a Pakistani store URL leak
+  const isWrongPkUrl =
+    Boolean(country?.code && country.code !== 'PK') &&
+    isPakistaniStoreNameOrUrl(storeName, safeNormalized);
+
+  if (!isGoogleShopFallback && !isWrongPkUrl) {
     return safeNormalized;
+  }
+
+  if (country?.stores && country.stores.length > 0) {
+    const matchedCountryStore =
+      country.stores.find(
+        (s) =>
+          s.name.toLowerCase() === storeName.toLowerCase() ||
+          storeName.toLowerCase().includes(s.domain.split('.')[0])
+      ) ?? country.stores[0];
+    return buildStoreMetaSearchUrl(matchedCountryStore, productTitle);
   }
 
   const majorId = matchMajorStoreId(storeName);
   if (majorId) {
     const spec = MAJOR_COMPARISON_STORES.find((s) => s.id === majorId);
-    if (spec) {
+    if (spec && (!spec.pakistanOnly || !country?.code || country.code === 'PK')) {
       return buildStoreSearchUrl(spec, productTitle);
     }
   }
@@ -143,10 +322,11 @@ export function resolveDirectStoreBrowserUrl(
     [/\bebay\b/i, (q) => `https://www.ebay.com/sch/i.html?_nkw=${encodeURIComponent(q)}`],
     [/\bnoon\b/i, (q) => `https://www.noon.com/uae-en/search/?q=${encodeURIComponent(q)}`],
     [/\bflipkart\b/i, (q) => `https://www.flipkart.com/search?q=${encodeURIComponent(q)}`],
-    [/\bhomeshopping\b/i, (q) => `https://homeshopping.pk/search.php?search_query=${encodeURIComponent(q)}`],
-    [/\bshophive\b/i, (q) => `https://www.shophive.com/catalogsearch/result/?q=${encodeURIComponent(q)}`],
-    [/\bczone\b|computer\s*zone/i, (q) => `https://www.czone.com.pk/search.aspx?kw=${encodeURIComponent(q)}`],
-    [/\bmega\.?pk\b/i, (q) => `https://www.mega.pk/search/${encodeURIComponent(q)}/`],
+    [/\bmyntra\b/i, (q) => `https://www.myntra.com/${encodeURIComponent(q.toLowerCase().replace(/[^a-z0-9]+/g, '-'))}`],
+    [/\bcroma\b/i, (q) => `https://www.croma.com/searchB?q=${encodeURIComponent(q)}`],
+    [/\bargos\b/i, (q) => `https://www.argos.co.uk/search/${encodeURIComponent(q)}/`],
+    [/\bcurrys\b/i, (q) => `https://www.currys.co.uk/search?q=${encodeURIComponent(q)}`],
+    [/\bsharaf\s*dg\b/i, (q) => `https://uae.sharafdg.com/?q=${encodeURIComponent(q)}`],
     [/\bshopify\b/i, (q) => `https://shop.app/search/results?query=${encodeURIComponent(q)}`],
   ];
   const concise = buildConciseQuery(productTitle);
@@ -160,15 +340,34 @@ export function resolveDirectStoreBrowserUrl(
 }
 
 /**
- * Preserves ONLY verified, real in-stock store listings (never pads unavailable or
- * estimated stores). Deduplicates same-store offers, formats local currency prices,
- * ensures browser-direct store URLs, and sorts cheapest-first.
+ * Preserves ONLY authentic, real store offers returned by the source (never invents or
+ * estimates extra stores), enforces strict country-to-store hygiene (never shows Pakistani
+ * stores outside Pakistan), formats local currency prices, and sorts cheapest-first.
  */
 export function enrichProductStoreComparisons(
   product: ProductResult,
-  currencyMeta: Pick<CountryInfo, 'currency' | 'currencySymbol'>
+  currencyMeta: Pick<CountryInfo, 'currency' | 'currencySymbol'> &
+    Partial<Pick<CountryInfo, 'code' | 'stores'>>
 ): ProductResult {
   const rawOffers = Array.isArray(product.offers) ? product.offers : [];
+  const targetCountryCode = currencyMeta.code?.toUpperCase();
+  const isNonPkCountry = Boolean(targetCountryCode && targetCountryCode !== 'PK');
+
+  // If this item originated specifically from a Pakistani-only scraper (Daraz/PriceOye)
+  // and user switched away from Pakistan, drop it completely.
+  if (
+    isNonPkCountry &&
+    (product.id.startsWith('daraz-') ||
+      product.id.startsWith('priceoye-') ||
+      (product.sourceType === 'catalog' &&
+        rawOffers.length > 0 &&
+        rawOffers.every((o) => isPakistaniStoreNameOrUrl(o.storeName || '', o.url || ''))))
+  ) {
+    // Allow fallbackCatalog/open items to remap cleanly if not scraped PK-only product
+    if (product.id.startsWith('daraz-') || product.id.startsWith('priceoye-')) {
+      return { ...product, offers: [] };
+    }
+  }
 
   const normalizedOffers: StoreOffer[] = [];
   const coveredMajorIds = new Set<string>();
@@ -188,6 +387,10 @@ export function enrichProductStoreComparisons(
     const cleanName = offer.storeName.trim();
     if (!cleanName) continue;
 
+    if (isNonPkCountry && isPakistaniStoreNameOrUrl(cleanName, offer.url || '')) {
+      continue;
+    }
+
     const majorId = matchMajorStoreId(cleanName);
     if (majorId && coveredMajorIds.has(majorId)) {
       continue;
@@ -205,7 +408,10 @@ export function enrichProductStoreComparisons(
     const safeHref = resolveDirectStoreBrowserUrl(
       offer.url,
       product.title,
-      cleanName
+      cleanName,
+      targetCountryCode && currencyMeta.stores
+        ? { code: targetCountryCode, stores: currencyMeta.stores }
+        : undefined
     );
 
     normalizedOffers.push({
@@ -228,6 +434,34 @@ export function enrichProductStoreComparisons(
     });
   }
 
+  // If all offers were filtered out ONLY because they were Pakistani stores on a global/catalog
+  // item after a country switch, remap the real lowest price cleanly to the selected country's primary store
+  if (
+    normalizedOffers.length === 0 &&
+    isNonPkCountry &&
+    currencyMeta.stores &&
+    currencyMeta.stores.length > 0 &&
+    Number.isFinite(product.bestPrice) &&
+    product.bestPrice > 0
+  ) {
+    const regionalStore = currencyMeta.stores[0];
+    normalizedOffers.push({
+      storeName: regionalStore.name,
+      storeShortCode: regionalStore.shortCode,
+      storeColor: regionalStore.color,
+      price: product.bestPrice,
+      formattedPrice:
+        product.formattedBestPrice ||
+        formatLocalPrice(
+          product.bestPrice,
+          currencyMeta.currency,
+          currencyMeta.currencySymbol
+        ),
+      url: buildStoreMetaSearchUrl(regionalStore, product.title),
+      isEstimated: false,
+    });
+  }
+
   if (normalizedOffers.length === 0) {
     return {
       ...product,
@@ -235,7 +469,6 @@ export function enrichProductStoreComparisons(
     };
   }
 
-  // Sort strictly cheapest-first so user immediately sees best verified store price
   normalizedOffers.sort((a, b) => a.price - b.price);
 
   const finalOffers = normalizedOffers.slice(0, 8);

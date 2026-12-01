@@ -198,6 +198,127 @@ const CATALOG_SEEDS: CatalogProductSeed[] = [
     ],
   },
 
+  // --- Books & Reading (Always available for book searches & budget deals) ---
+  {
+    id: 'cat-book-atomic-habits',
+    title: 'Atomic Habits by James Clear (Paperback Book)',
+    brand: 'Penguin',
+    category: 'fashion',
+    rating: 4.9,
+    reviewCount: 18420,
+    imageUrl: '/src/assets/images/catalog_books_stack_1796124028785.jpg',
+    freshnessTier: 'new_minutes',
+    originalUsdPrice: 27,
+    isFlashSale: true,
+    isTrending: true,
+    stores: [
+      {
+        storeName: 'Daraz',
+        storeShortCode: 'DZ',
+        storeColor: '#F85606',
+        usdPrice: 5.5,
+        url: 'https://www.daraz.pk/catalog/?q=Atomic+Habits+Book',
+        delivery: 'Bestseller Deal',
+      },
+      {
+        storeName: 'Amazon',
+        storeShortCode: 'AZ',
+        storeColor: '#FF9900',
+        usdPrice: 13.8,
+        url: 'https://www.amazon.com/s?k=Atomic+Habits+James+Clear+Book',
+      },
+      {
+        storeName: 'AliExpress',
+        storeShortCode: 'AE',
+        storeColor: '#E62E04',
+        usdPrice: 7.2,
+        url: 'https://www.aliexpress.com/wholesale?SearchText=Atomic+Habits+English+Book',
+      },
+    ],
+  },
+  {
+    id: 'cat-book-psychology-money',
+    title: 'The Psychology of Money by Morgan Housel (Book)',
+    brand: 'Harriman',
+    category: 'fashion',
+    rating: 4.8,
+    reviewCount: 9640,
+    imageUrl: '/src/assets/images/catalog_books_stack_1796124028785.jpg',
+    freshnessTier: 'new_hours',
+    originalUsdPrice: 22,
+    isFlashSale: true,
+    stores: [
+      {
+        storeName: 'Daraz',
+        storeShortCode: 'DZ',
+        storeColor: '#F85606',
+        usdPrice: 4.9,
+        url: 'https://www.daraz.pk/catalog/?q=The+Psychology+of+Money+Book',
+      },
+      {
+        storeName: 'Amazon',
+        storeShortCode: 'AZ',
+        storeColor: '#FF9900',
+        usdPrice: 11.9,
+        url: 'https://www.amazon.com/s?k=The+Psychology+of+Money+Book',
+      },
+    ],
+  },
+  {
+    id: 'cat-book-rich-dad-poor-dad',
+    title: 'Rich Dad Poor Dad by Robert Kiyosaki (Paperback Book)',
+    brand: 'Plata',
+    category: 'fashion',
+    rating: 4.8,
+    reviewCount: 14210,
+    imageUrl: '/src/assets/images/catalog_books_stack_1796124028785.jpg',
+    freshnessTier: 'recent_days',
+    originalUsdPrice: 19,
+    stores: [
+      {
+        storeName: 'Daraz',
+        storeShortCode: 'DZ',
+        storeColor: '#F85606',
+        usdPrice: 4.5,
+        url: 'https://www.daraz.pk/catalog/?q=Rich+Dad+Poor+Dad+Book',
+      },
+      {
+        storeName: 'Amazon',
+        storeShortCode: 'AZ',
+        storeColor: '#FF9900',
+        usdPrice: 9.8,
+        url: 'https://www.amazon.com/s?k=Rich+Dad+Poor+Dad+Book',
+      },
+    ],
+  },
+  {
+    id: 'cat-book-alchemist',
+    title: 'The Alchemist by Paulo Coelho (Anniversary Edition Book)',
+    brand: 'HarperOne',
+    category: 'fashion',
+    rating: 4.9,
+    reviewCount: 11850,
+    imageUrl: '/src/assets/images/catalog_books_stack_1796124028785.jpg',
+    freshnessTier: 'catalog',
+    originalUsdPrice: 18,
+    stores: [
+      {
+        storeName: 'Daraz',
+        storeShortCode: 'DZ',
+        storeColor: '#F85606',
+        usdPrice: 4.2,
+        url: 'https://www.daraz.pk/catalog/?q=The+Alchemist+Paulo+Coelho+Book',
+      },
+      {
+        storeName: 'Amazon',
+        storeShortCode: 'AZ',
+        storeColor: '#FF9900',
+        usdPrice: 10.5,
+        url: 'https://www.amazon.com/s?k=The+Alchemist+Paulo+Coelho+Book',
+      },
+    ],
+  },
+
   // --- Budget / Discounted Flash Sale Electronics & Accessories ---
   {
     id: 'cat-audio-soundcore-anc',
@@ -1278,7 +1399,8 @@ function roundConverted(usdPrice: number, country: CountryInfo): number {
 
 function hydrateCatalogProduct(
   seed: CatalogProductSeed,
-  country: CountryInfo
+  country: CountryInfo,
+  seedIndex = 0
 ): ProductResult {
   const offers: StoreOffer[] = seed.stores.map((s) => {
     const localPrice = roundConverted(s.usdPrice, country);
@@ -1307,12 +1429,12 @@ function hydrateCatalogProduct(
 
   const offsetMs =
     seed.freshnessTier === 'new_minutes'
-      ? 9 * 60_000
+      ? (6 + (seedIndex % 9)) * 60_000
       : seed.freshnessTier === 'new_hours'
-        ? 80 * 60_000
+        ? (65 + (seedIndex % 95)) * 60_000
         : seed.freshnessTier === 'recent_days'
-          ? 44 * 3600_000
-          : 4 * 24 * 3600_000;
+          ? (3 * 24 + (seedIndex % 24)) * 3600_000 // ~3-4 days ago
+          : (4 + (seedIndex % 4)) * 24 * 3600_000; // 4-7 days ago
 
   return enrichProductStoreComparisons(
     {
@@ -1368,14 +1490,16 @@ export function getFallbackCatalogProducts(params: {
   const category = params.category ?? 'all';
   const cleanQuery = (params.query ?? '').trim();
   const page = Math.max(1, Math.floor(params.page ?? 1));
-  const pageSize = Math.max(6, params.pageSize ?? 18);
+  const pageSize = Math.max(6, params.pageSize ?? 16);
 
   let pool = CATALOG_SEEDS;
   if (category !== 'all') {
     pool = CATALOG_SEEDS.filter((item) => item.category === category);
   }
 
-  let hydrated = pool.map((seed) => hydrateCatalogProduct(seed, params.country));
+  let hydrated = pool.map((seed, idx) =>
+    hydrateCatalogProduct(seed, params.country, idx)
+  );
 
   if (cleanQuery) {
     const inferredCat = QUERY_SYNONYM_CATEGORIES.find(([rx]) =>
@@ -1406,20 +1530,26 @@ export function getFallbackCatalogProducts(params: {
     } else if (inferredCat) {
       // Strictly match the inferred category ONLY — never leak unrelated smartphones into fashion/shirt searches
       hydrated = CATALOG_SEEDS.filter((s) => s.category === inferredCat).map(
-        (s) => hydrateCatalogProduct(s, params.country)
+        (s, idx) => hydrateCatalogProduct(s, params.country, idx)
       );
     } else {
       // Zero fallback matches -> return empty list instead of fake/unrelated phones
       return { products: [], hasMore: false };
     }
-  } else if (category === 'all') {
-    // Home screen: showcase Flash Sale / heaviest discounts and most affordable deals first
+  } else {
+    // Progressive price tiering on Home/Category:
+    // Lowest-priced & newest deals first -> Mid-range deals -> Higher-priced flagship items
     hydrated.sort((a, b) => {
-      const flashDiff = (b.isFlashSale ? 1 : 0) - (a.isFlashSale ? 1 : 0);
-      if (flashDiff !== 0) return flashDiff;
-      const discDiff = (b.discountPercent || 0) - (a.discountPercent || 0);
-      if (Math.abs(discDiff) >= 5) return discDiff;
-      return a.bestPrice - b.bestPrice;
+      const usdA = a.bestPrice / Math.max(0.01, params.country.rateFromUSD);
+      const usdB = b.bestPrice / Math.max(0.01, params.country.rateFromUSD);
+      const tierA = usdA <= 105 ? 0 : usdA <= 380 ? 1 : 2;
+      const tierB = usdB <= 105 ? 0 : usdB <= 380 ? 1 : 2;
+      if (tierA !== tierB) return tierA - tierB;
+      const freshScore = (t?: string) =>
+        t === 'new_minutes' ? 3 : t === 'new_hours' ? 2 : t === 'recent_days' ? 1 : 0;
+      const fDiff = freshScore(b.freshnessTier) - freshScore(a.freshnessTier);
+      if (tierA === 0 && fDiff !== 0 && Math.abs(usdA - usdB) < 25) return fDiff;
+      return usdA - usdB;
     });
   }
 

@@ -7,13 +7,21 @@ import {VitePWA} from 'vite-plugin-pwa';
 
 export default defineConfig(({mode}) => {
   const env = loadEnv(mode, '.', '');
-  const serpApiKey = env.SERPAPI_API_KEY || env.VITE_SERPAPI_KEY || '';
-  const serperKey = env.SERPER_API_KEY || env.VITE_SERPER_API_KEY || '';
+  const cleanEnv = (val?: string, placeholders: string[] = []) => {
+    const trimmed = (val || '').trim();
+    if (!trimmed || placeholders.includes(trimmed)) return '';
+    return trimmed;
+  };
+  const tavilyKey =
+    cleanEnv(env.VITE_TAVILY_API_KEY, ['MY_VITE_TAVILY_API_KEY', 'MY_TAVILY_API_KEY']) ||
+    cleanEnv(env.TAVILY_API_KEY, ['MY_TAVILY_API_KEY', 'MY_VITE_TAVILY_API_KEY']) ||
+    cleanEnv(process.env.VITE_TAVILY_API_KEY, ['MY_VITE_TAVILY_API_KEY', 'MY_TAVILY_API_KEY']) ||
+    cleanEnv(process.env.TAVILY_API_KEY, ['MY_TAVILY_API_KEY', 'MY_VITE_TAVILY_API_KEY']);
 
   return {
     define: {
-      'process.env.SERPAPI_API_KEY': JSON.stringify(serpApiKey),
-      'process.env.SERPER_API_KEY': JSON.stringify(serperKey),
+      'process.env.TAVILY_API_KEY': JSON.stringify(tavilyKey),
+      'process.env.VITE_TAVILY_API_KEY': JSON.stringify(tavilyKey),
     },
     plugins: [
       react(),
@@ -21,7 +29,14 @@ export default defineConfig(({mode}) => {
       VitePWA({
         registerType: 'autoUpdate',
         manifestFilename: 'manifest.json',
-        includeAssets: ['icon.svg', 'apple-touch-icon.png'],
+        includeAssets: [
+          'favicon.ico',
+          'icon.svg',
+          'apple-touch-icon.png',
+          'pwa-192x192.png',
+          'pwa-512x512.png',
+          'pwa-maskable-512x512.png',
+        ],
         manifest: {
           id: '/',
           name: 'PriceHub Global',
