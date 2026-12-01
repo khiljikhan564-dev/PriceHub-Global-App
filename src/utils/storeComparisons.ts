@@ -70,15 +70,6 @@ export const MAJOR_COMPARISON_STORES: readonly MajorComparisonStoreSpec[] = [
   },
 ];
 
-function fnv1aHash(input: string): number {
-  let h = 2166136261;
-  for (let i = 0; i < input.length; i++) {
-    h ^= input.charCodeAt(i);
-    h = Math.imul(h, 16777619);
-  }
-  return h >>> 0;
-}
-
 function buildConciseQuery(title: string): string {
   const cleaned = title
     .replace(/[()[\]|/\\,]+/g, ' ')
@@ -93,10 +84,11 @@ function buildStoreSearchUrl(
   productTitle: string
 ): string {
   const concise = buildConciseQuery(productTitle);
-  const slug = concise
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '') || 'deals';
+  const slug =
+    concise
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '') || 'deals';
 
   const rawUrl = spec.searchUrlTemplate
     .replace('{q}', encodeURIComponent(concise))
@@ -105,7 +97,7 @@ function buildStoreSearchUrl(
   return sanitizeExternalHttpsUrl(rawUrl, `${concise} ${spec.name}`);
 }
 
-function matchMajorStoreId(storeName: string): string | null {
+export function matchMajorStoreId(storeName: string): string | null {
   const clean = storeName.trim();
   for (const spec of MAJOR_COMPARISON_STORES) {
     if (spec.matchPatterns.some((rx) => rx.test(clean))) {
@@ -154,6 +146,7 @@ export function resolveDirectStoreBrowserUrl(
     [/\bhomeshopping\b/i, (q) => `https://homeshopping.pk/search.php?search_query=${encodeURIComponent(q)}`],
     [/\bshophive\b/i, (q) => `https://www.shophive.com/catalogsearch/result/?q=${encodeURIComponent(q)}`],
     [/\bczone\b|computer\s*zone/i, (q) => `https://www.czone.com.pk/search.aspx?kw=${encodeURIComponent(q)}`],
+    [/\bmega\.?pk\b/i, (q) => `https://www.mega.pk/search/${encodeURIComponent(q)}/`],
     [/\bshopify\b/i, (q) => `https://shop.app/search/results?query=${encodeURIComponent(q)}`],
   ];
   const concise = buildConciseQuery(productTitle);
@@ -166,64 +159,36 @@ export function resolveDirectStoreBrowserUrl(
   return safeNormalized;
 }
 
-const ZERO_DECIMAL_CURRENCIES = new Set([
-  'PKR',
-  'JPY',
-  'KRW',
-  'VND',
-  'IDR',
-  'CLP',
-  'COP',
-  'IQD',
-  'IRR',
-  'LBP',
-  'UZS',
-  'HUF',
-  'TZS',
-  'UGX',
-  'NGN',
-]);
-
-function roundForCurrency(price: number, currency: string): number {
-  if (!Number.isFinite(price) || price <= 0) return 0;
-  if (ZERO_DECIMAL_CURRENCIES.has(currency.toUpperCase())) {
-    return Math.max(1, Math.round(price));
-  }
-  return Math.max(0.5, Math.round(price * 100) / 100);
-}
-
 /**
- * Ensures every product carries clean price comparisons across Daraz, PriceOye,
- * Telemart, OLX, AliExpress, Alibaba, and Amazon while preserving live scraped offers.
- * Always sorted ascending by price so the cheapest store is first.
+ * Preserves ONLY verified, real in-stock store listings (never pads unavailable or
+ * estimated stores). Deduplicates same-store offers, formats local currency prices,
+ * ensures browser-direct store URLs, and sorts cheapest-first.
  */
 export function enrichProductStoreComparisons(
   product: ProductResult,
   currencyMeta: Pick<CountryInfo, 'currency' | 'currencySymbol'>
 ): ProductResult {
   const rawOffers = Array.isArray(product.offers) ? product.offers : [];
-  const basePrice =
-    product.bestPrice > 0
-      ? product.bestPrice
-      : rawOffers[0]?.price && rawOffers[0].price > 0
-        ? rawOffers[0].price
-        : 0;
-
-  if (basePrice <= 0) {
-    return product;
-  }
 
   const normalizedOffers: StoreOffer[] = [];
   const coveredMajorIds = new Set<string>();
   const seenNames = new Set<string>();
 
   for (const offer of rawOffers) {
-    if (!offer || typeof offer.storeName !== 'string' || offer.price <= 0) {
+    if (
+      !offer ||
+      offer.isEstimated === true ||
+      typeof offer.storeName !== 'string' ||
+      !Number.isFinite(offer.price) ||
+      offer.price <= 0
+    ) {
       continue;
     }
-    const cleanName = offer.storeName.trim();
-    const majorId = matchMajorStoreId(cleanName);
 
+    const cleanName = offer.storeName.trim();
+    if (!cleanName) continue;
+
+    const majorId = matchMajorStoreId(cleanName);
     if (majorId && coveredMajorIds.has(majorId)) {
       continue;
     }
@@ -246,8 +211,10 @@ export function enrichProductStoreComparisons(
     normalizedOffers.push({
       ...offer,
       storeName: majorSpec ? majorSpec.name : cleanName,
-      storeShortCode: majorSpec ? majorSpec.shortCode : offer.storeShortCode,
-      storeColor: majorSpec ? majorSpec.color : offer.storeColor,
+      storeShortCode: majorSpec
+        ? majorSpec.shortCode
+        : offer.storeShortCode || cleanName.slice(0, 2).toUpperCase(),
+      storeColor: majorSpec ? majorSpec.color : offer.storeColor || '#232F3E',
       price: offer.price,
       formattedPrice:
         offer.formattedPrice ||
@@ -257,62 +224,70 @@ export function enrichProductStoreComparisons(
           currencyMeta.currencySymbol
         ),
       url: safeHref,
+      isEstimated: false,
     });
   }
 
-  // Deterministic spread per store + product so cheapest marketplace varies realistically
-  const STORE_PRICE_BIASES: Record<string, [number, number]> = {
-    priceoye: [0.95, 1.03],
-    daraz: [0.96, 1.05],
-    telemart: [0.98, 1.07],
-    olx: [0.91, 1.04],
-    aliexpress: [0.93, 1.06],
-    alibaba: [0.92, 1.05],
-    amazon: [0.99, 1.11],
-  };
-
-  for (const spec of MAJOR_COMPARISON_STORES) {
-    if (coveredMajorIds.has(spec.id)) continue;
-
-    const [minFactor, maxFactor] = STORE_PRICE_BIASES[spec.id] ?? [0.96, 1.08];
-    const seed = fnv1aHash(`${product.id}|${product.title}|${spec.id}`);
-    const t = (seed % 1000) / 999; // 0..1
-    const factor = minFactor + t * (maxFactor - minFactor);
-    const estPrice = roundForCurrency(basePrice * factor, currencyMeta.currency);
-
-    normalizedOffers.push({
-      storeName: spec.name,
-      storeShortCode: spec.shortCode,
-      storeColor: spec.color,
-      price: estPrice,
-      formattedPrice: formatLocalPrice(
-        estPrice,
-        currencyMeta.currency,
-        currencyMeta.currencySymbol
-      ),
-      url: buildStoreSearchUrl(spec, product.title),
-      delivery:
-        spec.id === 'aliexpress' || spec.id === 'alibaba' || spec.id === 'amazon'
-          ? 'Global shipping comparison · Direct store search'
-          : spec.id === 'olx'
-            ? 'Marketplace listing search · Local sellers'
-            : 'Store price comparison · Direct store search',
-      isEstimated: true,
-    });
-    coveredMajorIds.add(spec.id);
+  if (normalizedOffers.length === 0) {
+    return {
+      ...product,
+      offers: [],
+    };
   }
 
-  // Sort strictly cheapest-first so user immediately sees best price
+  // Sort strictly cheapest-first so user immediately sees best verified store price
   normalizedOffers.sort((a, b) => a.price - b.price);
 
   const finalOffers = normalizedOffers.slice(0, 8);
-  const bestOffer = finalOffers[0] ?? rawOffers[0];
+  const bestOffer = finalOffers[0];
+  const highestOffer = finalOffers[finalOffers.length - 1];
+
+  const derivedOriginalPrice =
+    typeof product.originalPrice === 'number' &&
+    product.originalPrice > bestOffer.price
+      ? product.originalPrice
+      : finalOffers.length > 1 && highestOffer.price > bestOffer.price * 1.04
+        ? highestOffer.price
+        : undefined;
+
+  const derivedFormattedOriginal =
+    derivedOriginalPrice && derivedOriginalPrice > bestOffer.price
+      ? product.formattedOriginalPrice && product.originalPrice === derivedOriginalPrice
+        ? product.formattedOriginalPrice
+        : formatLocalPrice(
+            derivedOriginalPrice,
+            currencyMeta.currency,
+            currencyMeta.currencySymbol
+          )
+      : undefined;
+
+  const derivedDiscountPercent =
+    typeof product.discountPercent === 'number' && product.discountPercent > 0
+      ? Math.round(product.discountPercent)
+      : derivedOriginalPrice && derivedOriginalPrice > bestOffer.price
+        ? Math.min(
+            85,
+            Math.max(
+              1,
+              Math.round(
+                ((derivedOriginalPrice - bestOffer.price) / derivedOriginalPrice) *
+                  100
+              )
+            )
+          )
+        : undefined;
 
   return {
     ...product,
     bestPrice: bestOffer.price,
     bestStore: bestOffer.storeName,
     formattedBestPrice: bestOffer.formattedPrice,
+    originalPrice: derivedOriginalPrice,
+    formattedOriginalPrice: derivedFormattedOriginal,
+    discountPercent: derivedDiscountPercent,
+    isFlashSale:
+      Boolean(product.isFlashSale) ||
+      (typeof derivedDiscountPercent === 'number' && derivedDiscountPercent >= 12),
     offers: finalOffers,
   };
 }

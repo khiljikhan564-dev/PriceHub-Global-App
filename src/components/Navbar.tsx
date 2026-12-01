@@ -1,5 +1,6 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { Globe, Mic, MicOff, Moon, Search, Sun, X } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Check, ChevronDown, ExternalLink, Globe, MapPin, Mic, MicOff, Moon, Search, Sun, X } from 'lucide-react';
+import { COUNTRIES, getCountryByCode } from '../data/countries';
 import { LANGUAGES, type TranslationStrings } from '../data/translations';
 import type { LanguageCode } from '../types';
 import { getTwoLanguagesForCountry } from '../utils/geoDetect';
@@ -42,6 +43,7 @@ interface NavbarProps {
   onVoiceSearch: (transcript: string) => void;
   onClearSearch: () => void;
   countryCode: string;
+  onSelectCountry: (code: string) => void;
   language: LanguageCode;
   onSelectLanguage: (lang: LanguageCode) => void;
   isDark: boolean;
@@ -49,6 +51,8 @@ interface NavbarProps {
   onAppInstalled?: () => void;
   t: TranslationStrings;
 }
+
+const FEATURED_COUNTRY_CODES = ['PK', 'US', 'AE', 'GB', 'IN', 'SA'];
 
 const SPEECH_LOCALE_BY_LANG: Record<LanguageCode, string> = {
   en: 'en-US',
@@ -70,6 +74,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   onVoiceSearch,
   onClearSearch,
   countryCode,
+  onSelectCountry,
   language,
   onSelectLanguage,
   isDark,
@@ -81,16 +86,62 @@ export const Navbar: React.FC<NavbarProps> = ({
   const [isRequestingMic, setIsRequestingMic] = useState(false);
   const [voiceTranscript, setVoiceTranscript] = useState('');
   const [voiceError, setVoiceError] = useState<string | null>(null);
+  const [countryMenuOpen, setCountryMenuOpen] = useState(false);
+  const [countryFilter, setCountryFilter] = useState('');
+  const countryMenuRef = useRef<HTMLDivElement | null>(null);
   const [voiceLang, setVoiceLang] = useState<LanguageCode>(() =>
     language === 'ur' || language === 'hi' ? language : 'en'
   );
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
   const latestTranscriptRef = useRef<string>('');
+  const isEmbeddedIframe =
+    typeof window !== 'undefined' && window.self !== window.top;
 
+  const currentCountry = useMemo(() => getCountryByCode(countryCode), [countryCode]);
   const [, localLangCode] = getTwoLanguagesForCountry(countryCode);
   const localLangMeta =
     LANGUAGES.find((l) => l.code === localLangCode) ?? LANGUAGES[1];
   const isNativeActive = language !== 'en';
+
+  const featuredCountries = useMemo(
+    () =>
+      FEATURED_COUNTRY_CODES.map((code) =>
+        COUNTRIES.find((c) => c.code === code)
+      ).filter((c): c is NonNullable<typeof c> => Boolean(c)),
+    []
+  );
+
+  const filteredCountries = useMemo(() => {
+    const clean = countryFilter.trim().toLowerCase();
+    if (!clean) return COUNTRIES;
+    return COUNTRIES.filter(
+      (c) =>
+        c.name.toLowerCase().includes(clean) ||
+        c.code.toLowerCase().includes(clean) ||
+        c.currency.toLowerCase().includes(clean)
+    );
+  }, [countryFilter]);
+
+  useEffect(() => {
+    if (!countryMenuOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (
+        countryMenuRef.current &&
+        !countryMenuRef.current.contains(e.target as Node)
+      ) {
+        setCountryMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setCountryMenuOpen(false);
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [countryMenuOpen]);
 
   const voiceLanguageOptions = React.useMemo(() => {
     const base: Array<{ code: LanguageCode; label: string }> = [
@@ -220,12 +271,16 @@ export const Navbar: React.FC<NavbarProps> = ({
         const liveText = sanitizeSearchQuery(finalCaptured || interim);
         latestTranscriptRef.current = liveText;
         setVoiceTranscript(liveText);
+        if (liveText) {
+          onQueryChange(liveText);
+        }
 
         if (finalCaptured) {
           const safeFinal = sanitizeSearchQuery(finalCaptured);
           latestTranscriptRef.current = safeFinal;
           setIsListening(false);
           if (safeFinal) {
+            onQueryChange(safeFinal);
             onVoiceSearch(safeFinal);
           }
         }
@@ -276,8 +331,115 @@ export const Navbar: React.FC<NavbarProps> = ({
               />
             </button>
 
-            {/* Right controls: Two-Step Language Toggle + Install + Theme */}
+            {/* Right controls: Country Selector + Two-Step Language Toggle + Install + Theme */}
             <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 lg:order-3">
+              <div className="relative shrink-0" ref={countryMenuRef}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCountryFilter('');
+                    setCountryMenuOpen((prev) => !prev);
+                  }}
+                  aria-label={t.countryRegionLabel}
+                  aria-expanded={countryMenuOpen}
+                  title={`${t.countryRegionLabel}: ${currentCountry.name} (${currentCountry.currency})`}
+                  className="min-h-[36px] sm:min-h-[40px] px-2 sm:px-3 rounded-lg border border-white/25 bg-[#232F3E] hover:bg-[#2F3E52] text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF9900]"
+                >
+                  <span aria-hidden="true">{currentCountry.flag}</span>
+                  <span className="font-bold">{currentCountry.code}</span>
+                  <span className="hidden xl:inline text-zinc-300 font-mono text-[11px]">
+                    {currentCountry.currency}
+                  </span>
+                  <ChevronDown className="w-3.5 h-3.5 text-zinc-300 shrink-0" />
+                </button>
+
+                {countryMenuOpen && (
+                  <div
+                    className="absolute end-0 mt-2 w-72 sm:w-80 rounded-xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-[#0F1111] dark:text-zinc-100 shadow-2xl z-50 overflow-hidden"
+                    role="dialog"
+                    aria-label={t.countryRegionLabel}
+                  >
+                    <div className="p-2.5 border-b border-zinc-100 dark:border-zinc-800 bg-[#F7F8F8] dark:bg-zinc-950 space-y-2">
+                      <div className="flex items-center justify-between text-[11px] font-bold text-zinc-600 dark:text-zinc-400">
+                        <span className="inline-flex items-center gap-1">
+                          <MapPin className="w-3.5 h-3.5 text-[#FF9900]" />
+                          {t.countryRegionLabel}
+                        </span>
+                        <span className="font-mono text-[#CC0C39] dark:text-rose-400">
+                          {currentCountry.currency} ({currentCountry.currencySymbol})
+                        </span>
+                      </div>
+
+                      <div className="flex flex-wrap gap-1">
+                        {featuredCountries.map((fc) => {
+                          const isSelected = fc.code === currentCountry.code;
+                          return (
+                            <button
+                              key={fc.code}
+                              type="button"
+                              onClick={() => {
+                                onSelectCountry(fc.code);
+                                setCountryMenuOpen(false);
+                              }}
+                              className={`px-2 py-1 rounded-md text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors ${
+                                isSelected
+                                  ? 'btn-amazon-orange text-[#0F1111]'
+                                  : 'bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 hover:border-[#FF9900]'
+                              }`}
+                            >
+                              <span>{fc.flag}</span>
+                              <span>{fc.code}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      <input
+                        type="text"
+                        value={countryFilter}
+                        onChange={(e) => setCountryFilter(e.target.value)}
+                        placeholder="Search country or currency..."
+                        className="w-full h-8 px-2.5 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-xs text-[#0F1111] dark:text-zinc-100 focus:outline-none focus:border-[#FF9900]"
+                      />
+                    </div>
+
+                    <div className="max-h-60 overflow-y-auto divide-y divide-zinc-100 dark:divide-zinc-800/70">
+                      {filteredCountries.map((c) => {
+                        const isSelected = c.code === currentCountry.code;
+                        return (
+                          <button
+                            key={c.code}
+                            type="button"
+                            onClick={() => {
+                              onSelectCountry(c.code);
+                              setCountryMenuOpen(false);
+                            }}
+                            className={`w-full px-3 py-2 flex items-center justify-between gap-2 text-start text-xs transition-colors cursor-pointer ${
+                              isSelected
+                                ? 'bg-[#FFF8EB] dark:bg-amber-950/30 font-bold'
+                                : 'hover:bg-zinc-50 dark:hover:bg-zinc-800/70'
+                            }`}
+                          >
+                            <span className="flex items-center gap-2 min-w-0">
+                              <span className="text-base shrink-0">{c.flag}</span>
+                              <span className="truncate">{c.name}</span>
+                            </span>
+                            <span className="flex items-center gap-1.5 shrink-0 font-mono text-[11px] text-zinc-500 dark:text-zinc-400">
+                              <span>
+                                {c.currency} ({c.currencySymbol})
+                              </span>
+                              {isSelected && (
+                                <Check className="w-3.5 h-3.5 text-[#FF9900]" />
+                              )}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
+
               <button
                 type="button"
                 onClick={() =>
@@ -492,7 +654,23 @@ export const Navbar: React.FC<NavbarProps> = ({
                   <p className="mt-1.5 text-xs text-zinc-600 dark:text-zinc-300">
                     {voiceError}
                   </p>
+                  {isEmbeddedIframe && (
+                    <p className="mt-1.5 text-[11px] text-zinc-500 dark:text-zinc-400">
+                      Preview frames can restrict microphone permissions. Open PriceHub Global in a full browser tab to enable voice search.
+                    </p>
+                  )}
                 </div>
+                {isEmbeddedIframe && typeof window !== 'undefined' && (
+                  <a
+                    href={window.location.href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="w-full py-2.5 px-4 rounded-xl btn-amazon-orange text-xs font-bold inline-flex items-center justify-center gap-1.5"
+                  >
+                    <span>Open in Full Browser Tab for Mic Access</span>
+                    <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                  </a>
+                )}
                 <button
                   type="button"
                   onClick={stopVoiceSearch}

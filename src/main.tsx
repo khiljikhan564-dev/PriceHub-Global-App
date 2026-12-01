@@ -11,6 +11,17 @@ try {
   // Ignore storage access errors
 }
 
-registerSW({immediate: true});
+const updateSW = registerSW({
+  immediate: true,
+  onNeedRefresh() {
+    void updateSW(true);
+  },
+  onRegisteredSW(_swUrl, registration) {
+    if (!registration) return;
+    window.setInterval(() => {
+      void registration.update().catch(() => {});
+    }, 5 * 60 * 1000);
+  },
+});
 
 createRoot(document.getElementById('root')!).render(<App />);

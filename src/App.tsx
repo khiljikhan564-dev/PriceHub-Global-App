@@ -25,7 +25,9 @@ import { ProductDetailModal } from './components/ProductDetailModal';
 import { ProductSkeleton } from './components/ProductSkeleton';
 import { RewardsGiveawayView } from './components/RewardsGiveawayView';
 import { COUNTRIES, getCountryByCode } from './data/countries';
+import { getFallbackCatalogProducts } from './data/fallbackCatalog';
 import { LANGUAGES, TRANSLATIONS } from './data/translations';
+import { fetchDirectClientShopping } from './utils/clientShoppingApi';
 import { detectBrowserLocation, getDialCodeForCountry } from './utils/geoDetect';
 import { scoreRelatedSearchMatch } from './utils/strictSearchMatch';
 import {
@@ -147,8 +149,7 @@ export default function App() {
 
   const initialUrlQuery = useMemo(() => readSafeUrlQueryParam('q'), []);
 
-  const initialCacheSnapshot = useMemo(() => {
-    if (!initialStoredSession) return null;
+  const initialCountryInfo = useMemo(() => {
     const baseCountry = getCountryByCode(initialLocation.countryCode);
     let hasCustomCurrency = false;
     try {
@@ -157,20 +158,32 @@ export default function App() {
     } catch {
       hasCustomCurrency = false;
     }
-    const desiredCurrency = (
-      initialStoredSession.profile?.defaultCurrency || ''
-    )
+    const desiredCurrency = (initialStoredSession?.profile?.defaultCurrency || '')
       .trim()
       .toUpperCase();
-    const effectiveCurr =
-      hasCustomCurrency && desiredCurrency
-        ? desiredCurrency
-        : baseCountry.currency;
-    const matchedCurr =
-      COUNTRIES.find((c) => c.currency === effectiveCurr) ?? baseCountry;
+    if (
+      !hasCustomCurrency ||
+      !desiredCurrency ||
+      desiredCurrency === baseCountry.currency
+    ) {
+      return baseCountry;
+    }
+    const matched = COUNTRIES.find((c) => c.currency === desiredCurrency);
+    return matched
+      ? {
+          ...baseCountry,
+          currency: matched.currency,
+          currencySymbol: matched.currencySymbol,
+          rateFromUSD: matched.rateFromUSD,
+        }
+      : baseCountry;
+  }, [initialLocation.countryCode, initialStoredSession]);
+
+  const initialCacheSnapshot = useMemo(() => {
+    if (!initialStoredSession) return null;
     const key = buildFeedCacheKey({
       countryCode: initialLocation.countryCode,
-      currency: effectiveCurr,
+      currency: initialCountryInfo.currency,
       language: 'en',
       category: 'all',
       query: initialUrlQuery,
@@ -179,11 +192,28 @@ export default function App() {
     if (!snap) return null;
     const enriched = dedupeProductsWithKeys(
       snap.products
-        .map((p) => enrichProductStoreComparisons(p, matchedCurr))
-        .filter((p) => Array.isArray(p.offers) && p.offers.length >= 2)
+        .map((p) => enrichProductStoreComparisons(p, initialCountryInfo))
+        .filter((p) => Array.isArray(p.offers) && p.offers.length >= 1)
     ).unique;
-    return { ...snap, products: enriched };
-  }, [initialLocation.countryCode, initialStoredSession, initialUrlQuery]);
+    return enriched.length > 0 ? { ...snap, products: enriched } : null;
+  }, [
+    initialLocation.countryCode,
+    initialCountryInfo,
+    initialStoredSession,
+    initialUrlQuery,
+  ]);
+
+  const initialSeedFeed = useMemo(
+    () =>
+      getFallbackCatalogProducts({
+        country: initialCountryInfo,
+        category: 'all',
+        query: initialUrlQuery,
+        page: 1,
+        pageSize: 18,
+      }),
+    [initialCountryInfo, initialUrlQuery]
+  );
 
   const [session, setSession] = useState<AuthSession | null>(initialStoredSession);
   const [authChecking, setAuthChecking] = useState<boolean>(!initialStoredSession);
@@ -212,25 +242,18 @@ export default function App() {
   );
   const [sortBy, setSortBy] = useState<SortOption | null>(null);
 
-  const [products, setProducts] = useState<ProductResult[]>(
-    () =>
-      (initialCacheSnapshot?.products ?? []).filter(
-        (p) => Array.isArray(p.offers) && p.offers.length >= 2
-      )
-  );
+  const [products, setProducts] = useState<ProductResult[]>(() => {
+    const cachedList = (initialCacheSnapshot?.products ?? []).filter(
+      (p) => Array.isArray(p.offers) && p.offers.length >= 1
+    );
+    if (cachedList.length > 0) return cachedList;
+    return initialSeedFeed.products;
+  });
   const [page, setPage] = useState<number>(1);
   const [hasMore, setHasMore] = useState<boolean>(
     () => initialCacheSnapshot?.hasMore ?? true
   );
-  const [isLoading, setIsLoading] = useState<boolean>(
-    () =>
-      !(
-        initialCacheSnapshot &&
-        initialCacheSnapshot.products.some(
-          (p) => Array.isArray(p.offers) && p.offers.length >= 2
-        )
-      )
-  );
+  const [isLoading, setIsLoading] = useState<boolean>(false);
   const [isLoadingMore, setIsLoadingMore] = useState<boolean>(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -699,55 +722,80 @@ export default function App() {
         : undefined;
 
       try {
-        const res = await fetch('/api/compare', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${opts.token}`,
-          },
-          cache: 'no-store',
-          signal: controller.signal,
-          body: JSON.stringify({
-            query: cleanQuery,
-            countryCode: opts.country,
-            category: opts.category,
-            language: opts.lang,
-            page: opts.pageNum,
-            lite: Boolean(opts.lite),
-            liveRefresh: isLiveRefresh,
-            targetCurrency,
-            excludeKeys,
-            preferenceProfile: buildServerPreferenceHint(tasteProfileRef.current),
-          }),
-        });
+        let data: SearchResponse | null = null;
+
+        if (!isLocalFallbackToken(opts.token)) {
+          try {
+            const res = await fetch('/api/compare', {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${opts.token}`,
+              },
+              cache: 'no-store',
+              signal: controller.signal,
+              body: JSON.stringify({
+                query: cleanQuery,
+                countryCode: opts.country,
+                category: opts.category,
+                language: opts.lang,
+                page: opts.pageNum,
+                lite: Boolean(opts.lite),
+                liveRefresh: isLiveRefresh,
+                targetCurrency,
+                excludeKeys,
+                preferenceProfile: buildServerPreferenceHint(tasteProfileRef.current),
+              }),
+            });
+
+            if (res.status === 401) {
+              // Fall through to direct browser client API / catalog instead of dead-ending
+              data = null;
+            } else {
+              const rawText = await res.text();
+              if (res.ok && rawText.trim() && !rawText.trim().startsWith('<')) {
+                try {
+                  data = JSON.parse(rawText) as SearchResponse;
+                } catch {
+                  data = null;
+                }
+              }
+            }
+          } catch (fetchErr: unknown) {
+            const isAbort = (fetchErr as { name?: string })?.name === 'AbortError';
+            if (isAbort && !timedOut) {
+              return;
+            }
+            data = null;
+          }
+        }
 
         window.clearTimeout(requestTimeoutId);
 
-        if (res.status === 401) {
-          return;
-        }
         if (!isAppend && reqGen !== requestGenRef.current) {
           return;
         }
 
-        const rawText = await res.text();
-        let payload: (SearchResponse & { error?: string }) | null = null;
-        if (rawText.trim() && !rawText.trim().startsWith('<')) {
-          try {
-            payload = JSON.parse(rawText) as SearchResponse & { error?: string };
-          } catch {
-            payload = null;
-          }
-        }
-        if (!res.ok || !payload) {
-          throw new Error(payload?.error || errorTitleRef.current);
+        // Direct browser-side Serper / Gemini + built-in rich catalog fallback (works on Netlify & offline)
+        if (!data || !Array.isArray(data.products) || data.products.length === 0) {
+          data = await fetchDirectClientShopping({
+            query: cleanQuery,
+            country: currencyMeta,
+            category: opts.category,
+            language: opts.lang,
+            page: opts.pageNum,
+            lite: Boolean(opts.lite),
+          });
         }
 
-        const data = payload as SearchResponse;
+        if (!isAppend && reqGen !== requestGenRef.current) {
+          return;
+        }
+
         const incomingRaw = Array.isArray(data.products) ? data.products : [];
         const incoming = incomingRaw
           .map((p) => enrichProductStoreComparisons(p, currencyMeta))
-          .filter((p) => Array.isArray(p.offers) && p.offers.length >= 2);
+          .filter((p) => Array.isArray(p.offers) && p.offers.length >= 1);
         const fetchedAt = data.fetchedAt ?? new Date().toISOString();
 
         if (isAppend) {
@@ -832,8 +880,14 @@ export default function App() {
               return refreshedOnly;
             }
 
+            const markedBrandNew = brandNew.map((item) => ({
+              ...item,
+              freshnessTier: 'new_minutes' as const,
+              isNewListing: true,
+            }));
+
             const mergedResult = dedupeProductsWithKeys([
-              ...brandNew,
+              ...markedBrandNew,
               ...prev.map((existing) => {
                 const refreshed = freshByTitle.get(
                   canonicalProductTitleKey(existing.title)
@@ -863,6 +917,7 @@ export default function App() {
           setIsLoading(false);
           setIsPullRefreshing(false);
           setPullDistance(0);
+          setErrorMessage(null);
           if (uniqueInitial.length > 0) {
             writeCachedFeed(cacheKey, {
               products: uniqueInitial,
@@ -881,39 +936,36 @@ export default function App() {
           return;
         }
 
-        // Slow-network resilience: auto-fallback to compact lite mode once if full fetch timed out
-        if (timedOut && !opts.lite && !isAppend && !opts.silent && !isPullRefresh) {
-          if (inFlightInitialSigRef.current === reqSig) {
-            inFlightInitialSigRef.current = null;
-          }
-          fetchLiveShopping({ ...opts, lite: true });
-          return;
-        }
-
-        // Stale-if-error fallback from IndexedDB/localStorage so user never gets stuck on slow 2G/3G
-        if (!isAppend && !opts.silent && !isPullRefresh) {
+        // Always keep user feed populated via local catalog fallback instead of ever showing an empty screen
+        if (!isAppend && !opts.silent) {
           const fallbackCached = await readCachedFeedAsync(cacheKey, true);
           if (fallbackCached && fallbackCached.products.length > 0) {
             const enrichedFallback = dedupeProductsWithKeys(
               fallbackCached.products
                 .map((p) => enrichProductStoreComparisons(p, currencyMeta))
-                .filter((p) => Array.isArray(p.offers) && p.offers.length >= 2)
+                .filter((p) => Array.isArray(p.offers) && p.offers.length >= 1)
             );
-            seenProductKeysRef.current = enrichedFallback.seenKeys;
-            setProducts(enrichedFallback.unique);
-            setHasMore(fallbackCached.hasMore);
-            setErrorMessage(null);
-            return;
+            if (enrichedFallback.unique.length > 0) {
+              seenProductKeysRef.current = enrichedFallback.seenKeys;
+              setProducts(enrichedFallback.unique);
+              setHasMore(fallbackCached.hasMore);
+              setErrorMessage(null);
+              return;
+            }
           }
 
-          setErrorMessage(
-            timedOut
-              ? 'Connection is slow. Tap Try Again to reload deals.'
-              : err instanceof Error
-                ? err.message
-                : errorTitleRef.current
-          );
-          setProducts([]);
+          const localFallback = getFallbackCatalogProducts({
+            country: currencyMeta,
+            category: opts.category,
+            query: cleanQuery,
+            page: 1,
+            pageSize: 18,
+          });
+          const dedupedFallback = dedupeProductsWithKeys(localFallback.products);
+          seenProductKeysRef.current = dedupedFallback.seenKeys;
+          setProducts(dedupedFallback.unique);
+          setHasMore(localFallback.hasMore);
+          setErrorMessage(null);
         }
       } finally {
         window.clearTimeout(requestTimeoutId);
@@ -972,7 +1024,7 @@ export default function App() {
     const validCached = dedupeProductsWithKeys(
       (cached?.products ?? [])
         .map((p) => enrichProductStoreComparisons(p, effectiveCountryRef.current))
-        .filter((p) => Array.isArray(p.offers) && p.offers.length >= 2)
+        .filter((p) => Array.isArray(p.offers) && p.offers.length >= 1)
     );
     if (cached && validCached.unique.length > 0) {
       seenProductKeysRef.current = validCached.seenKeys;
@@ -987,7 +1039,29 @@ export default function App() {
       };
     }
 
-    // Check IndexedDB BEFORE switching to skeletons so cached views never flash for a few milliseconds
+    // Show immediate 0-second local catalog items matching current category/query right away,
+    // while checking IndexedDB & syncing live marketplace listings in parallel without blanking the screen
+    const instantCatalog = getFallbackCatalogProducts({
+      country: effectiveCountryRef.current,
+      category: activeCategory,
+      query: activeSearchQuery,
+      page: 1,
+      pageSize: 18,
+    });
+    const instantDeduped = dedupeProductsWithKeys(instantCatalog.products);
+    if (instantDeduped.unique.length > 0) {
+      seenProductKeysRef.current = instantDeduped.seenKeys;
+      setProducts(instantDeduped.unique);
+      setHasMore(instantCatalog.hasMore);
+      setErrorMessage(null);
+      setIsLoading(false);
+    } else {
+      seenProductKeysRef.current = new Set<string>();
+      setProducts([]);
+      setErrorMessage(null);
+      setIsLoading(true);
+    }
+
     void (async () => {
       const idbCached = await readCachedFeedAsync(cacheKey);
       if (!active) return;
@@ -995,7 +1069,7 @@ export default function App() {
       const validIdb = dedupeProductsWithKeys(
         (idbCached?.products ?? [])
           .map((p) => enrichProductStoreComparisons(p, effectiveCountryRef.current))
-          .filter((p) => Array.isArray(p.offers) && p.offers.length >= 2)
+          .filter((p) => Array.isArray(p.offers) && p.offers.length >= 1)
       );
       if (idbCached && validIdb.unique.length > 0) {
         seenProductKeysRef.current = validIdb.seenKeys;
@@ -1016,6 +1090,7 @@ export default function App() {
         pageNum: 1,
         token: sessionToken,
         lite: isLiteModeRef.current,
+        silent: instantDeduped.unique.length > 0,
       });
     })();
 
@@ -1093,6 +1168,11 @@ export default function App() {
       );
       return;
     }
+    // Automatic cache-reset mechanism on explicit refresh so stale/failed responses clear immediately
+    clearFeedCache();
+    seenProductKeysRef.current = new Set<string>();
+    consecutiveEmptyAppendRef.current = 0;
+    setErrorMessage(null);
     setPage(1);
     setHasMore(true);
     setPullDistance(PULL_TRIGGER_PX);
@@ -1302,6 +1382,32 @@ export default function App() {
     userOverrodeGeoRef.current = true;
     setLanguage(lang);
   };
+
+  const handleSelectCountry = useCallback(
+    (nextCode: string) => {
+      userOverrodeGeoRef.current = true;
+      const nextCountry = getCountryByCode(nextCode);
+      try {
+        window.localStorage.removeItem('pricehub_custom_currency_v1');
+      } catch {
+        // Ignore storage errors
+      }
+      clearFeedCache();
+      seenProductKeysRef.current = new Set<string>();
+      consecutiveEmptyAppendRef.current = 0;
+      setCountryCode(nextCountry.code);
+      setUserProfile((prev) => {
+        const updated = { ...prev, defaultCurrency: nextCountry.currency };
+        if (session) {
+          const nextSess = { ...session, profile: updated };
+          setSession(nextSess);
+          writeStoredUserSession(nextSess);
+        }
+        return updated;
+      });
+    },
+    [session]
+  );
 
   const triggerSearchForQuery = (rawQuery: string) => {
     if (!session) return;
@@ -1810,11 +1916,11 @@ export default function App() {
 
   const sortedProducts = useMemo(() => {
     const trimmedSearch = activeSearchQuery.trim();
-    // 100% Multi-Store Price Comparison Products Only + strict canonical deduplication
-    const multiStoreOnly = products.filter(
-      (p) => Array.isArray(p.offers) && p.offers.length >= 2
+    // Verified Available Stores Only (>= 1 verified in-stock store) + strict canonical deduplication
+    const verifiedOnly = products.filter(
+      (p) => Array.isArray(p.offers) && p.offers.length >= 1
     );
-    const baseProducts = dedupeProductsWithKeys(multiStoreOnly).unique;
+    const baseProducts = dedupeProductsWithKeys(verifiedOnly).unique;
 
     if (sortBy === 'lowest_price' || sortBy === 'highest_rated') {
       const unique = [...baseProducts];
@@ -1858,6 +1964,7 @@ export default function App() {
             onVoiceSearch={() => {}}
             onClearSearch={() => {}}
             countryCode={countryCode}
+            onSelectCountry={handleSelectCountry}
             language={language}
             onSelectLanguage={handleManualLanguageSelect}
             isDark={isDark}
@@ -1898,6 +2005,7 @@ export default function App() {
             onVoiceSearch={handleVoiceSearch}
             onClearSearch={handleClearSearch}
             countryCode={countryCode}
+            onSelectCountry={handleSelectCountry}
             language={language}
             onSelectLanguage={handleManualLanguageSelect}
             isDark={isDark}
@@ -1937,7 +2045,7 @@ export default function App() {
                       {isPullRefreshing ? (
                         <>
                           <Loader2 className="w-3.5 h-3.5 animate-spin text-[#0F1111]" />
-                          <span>Refreshing deals...</span>
+                          <span>{t.refreshingDeals}</span>
                         </>
                       ) : (
                         <>
@@ -1948,8 +2056,8 @@ export default function App() {
                           />
                           <span>
                             {pullDistance >= PULL_TRIGGER_PX
-                              ? 'Release to refresh'
-                              : 'Pull down to refresh'}
+                              ? t.releaseToRefresh
+                              : t.pullToRefresh}
                           </span>
                         </>
                       )}
@@ -1957,7 +2065,7 @@ export default function App() {
                   </div>
                 )}
 
-                {/* "Just For You" Section Header & Sort Controls (Clean, Zero Status Text) */}
+                {/* "Just For You" Section Header & Sort Controls */}
                 <div className="flex flex-wrap items-center justify-between gap-2.5 mb-3.5">
                   <div className="flex items-center gap-2.5 min-w-0">
                     {activeSearchQuery.length > 0 && (
@@ -1978,21 +2086,26 @@ export default function App() {
                     </h1>
                   </div>
 
-                  <div className="flex items-center gap-2 shrink-0">
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <span className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/70 text-[11px] font-semibold text-emerald-800 dark:text-emerald-300 shrink-0">
+                      <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse shrink-0" />
+                      <span>{t.liveFeedBanner}</span>
+                    </span>
+
                     <button
                       type="button"
                       onClick={triggerPullRefresh}
                       disabled={isPullRefreshing || isLoading}
-                      aria-label="Refresh deals"
-                      title="Refresh Deals"
-                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-800 text-xs font-semibold text-[#0F1111] dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-800 disabled:opacity-50 cursor-pointer shrink-0"
+                      aria-label={t.refreshLiveDeals}
+                      title={t.refreshLiveDeals}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-800 text-xs font-bold text-[#131921] dark:text-zinc-200 hover:bg-[#FFF8EB] hover:border-[#FF9900] dark:hover:bg-zinc-800 disabled:opacity-50 cursor-pointer shrink-0 transition-colors"
                     >
                       <RefreshCw
                         className={`w-3.5 h-3.5 text-[#FF9900] ${
                           isPullRefreshing ? 'animate-spin' : ''
                         }`}
                       />
-                      <span className="hidden sm:inline">Refresh</span>
+                      <span>{t.refreshLiveDeals}</span>
                     </button>
 
                     <div
@@ -2136,7 +2249,7 @@ export default function App() {
                         <div className="flex items-center justify-center">
                           <div className="badge-amazon-amber inline-flex items-center gap-2 px-4 py-2 rounded-full text-xs font-bold">
                             <Loader2 className="w-3.5 h-3.5 animate-spin text-[#0F1111]" />
-                            <span>Loading more price comparisons...</span>
+                            <span>{t.loadingMoreComparisons}</span>
                           </div>
                         </div>
                         <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2.5 sm:gap-4">
@@ -2166,14 +2279,14 @@ export default function App() {
                           }}
                           className="btn-amazon-orange px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold cursor-pointer transition-all"
                         >
-                          Load More Products
+                          {t.loadMoreProducts}
                         </button>
                       </div>
                     )}
 
                     {!isLoadingMore && !hasMore && sortedProducts.length > 0 && (
                       <div className="mt-6 text-center text-xs font-medium text-zinc-400 dark:text-zinc-500">
-                        You’ve reached the end of matching price comparisons.
+                        {t.endOfResults}
                       </div>
                     )}
 

@@ -36,10 +36,7 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ onComplete }) => {
         </div>
 
         <h1 className="font-display text-3xl font-extrabold tracking-tight text-white">
-          PriceHub{' '}
-          <span className="bg-gradient-to-r from-[#FF9900] via-[#FFB84D] to-[#FFD814] bg-clip-text text-transparent">
-            Global
-          </span>
+          PriceHub <span className="text-[#FF9900]">Global</span>
         </h1>
 
         <p className="mt-2.5 text-sm font-medium text-zinc-300 text-balance">

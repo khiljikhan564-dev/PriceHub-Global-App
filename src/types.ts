@@ -75,6 +75,10 @@ export interface ProductResult {
   bestPrice: number;
   bestStore: string;
   formattedBestPrice: string;
+  originalPrice?: number;
+  formattedOriginalPrice?: string;
+  discountPercent?: number;
+  isFlashSale?: boolean;
   offers: StoreOffer[];
   isTrending?: boolean;
   listedAt?: string;

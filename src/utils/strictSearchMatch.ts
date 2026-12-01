@@ -213,27 +213,39 @@ export function scoreStrictSearchMatch(title: string, query: string): number {
   return score;
 }
 
+function normalizeSearchSynonyms(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/\bt\s*-?\s*shirts?\b/g, 'tshirt')
+    .replace(/\btees\b/g, 'tee')
+    .replace(/[^\p{L}\p{N}\s]+/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 export function scoreRelatedSearchMatch(title: string, query: string): number {
   const cleanQuery = query.trim().toLowerCase();
   if (!cleanQuery) return 0;
 
-  let score = scoreStrictSearchMatch(title, cleanQuery);
-
-  const normalizedTitle = title
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}\s]+/gu, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
+  const normalizedTitle = normalizeSearchSynonyms(title);
+  const normalizedQuery = normalizeSearchSynonyms(cleanQuery);
   const titleWords = normalizedTitle.split(/\s+/).filter(Boolean);
-  const queryTokens = extractStrictQueryTokens(cleanQuery);
+  const queryTokens = extractStrictQueryTokens(normalizedQuery);
 
-  if (queryTokens.length > 0) {
-    let matchedCount = 0;
-    for (const tok of queryTokens) {
-      if (titleContainsToken(normalizedTitle, titleWords, tok)) {
-        matchedCount += 1;
-      }
+  let matchedCount = 0;
+  for (const tok of queryTokens) {
+    if (titleContainsToken(normalizedTitle, titleWords, tok)) {
+      matchedCount += 1;
     }
+  }
+
+  // Strictly return 0 if zero meaningful query tokens appear in title
+  if (queryTokens.length > 0 && matchedCount === 0) {
+    return 0;
+  }
+
+  let score = scoreStrictSearchMatch(normalizedTitle, normalizedQuery);
+  if (queryTokens.length > 0) {
     const matchRatio = matchedCount / queryTokens.length;
     if (matchedCount === queryTokens.length) {
       score += 120;
@@ -242,6 +254,6 @@ export function scoreRelatedSearchMatch(title: string, query: string): number {
     }
   }
 
-  return score;
+  return Math.max(1, score);
 }
 

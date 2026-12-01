@@ -345,6 +345,20 @@ export function sanitizeStoredSession(session: StoredSessionShape): StoredSessio
   };
 }
 
+export function isSafeImageUrl(rawUrl: unknown): boolean {
+  if (typeof rawUrl !== 'string') return false;
+  const trimmed = rawUrl.trim();
+  if (!trimmed || trimmed.length > 2048) return false;
+  if (
+    (trimmed.startsWith('/src/assets/') || trimmed.startsWith('/assets/')) &&
+    !trimmed.includes('..') &&
+    !/[<>"'`\\]/.test(trimmed)
+  ) {
+    return true;
+  }
+  return isSafeExternalHttpsUrl(trimmed);
+}
+
 export function isValidCachedProductList(
   candidate: unknown
 ): candidate is ProductResult[] {
@@ -357,11 +371,11 @@ export function isValidCachedProductList(
       typeof prod.title !== 'string' ||
       typeof prod.bestPrice !== 'number' ||
       !Array.isArray(prod.offers) ||
-      prod.offers.length < 2
+      prod.offers.length < 1
     ) {
       return false;
     }
-    if (prod.imageUrl && !isSafeExternalHttpsUrl(prod.imageUrl)) {
+    if (prod.imageUrl && !isSafeImageUrl(prod.imageUrl)) {
       return false;
     }
     for (const offer of prod.offers) {

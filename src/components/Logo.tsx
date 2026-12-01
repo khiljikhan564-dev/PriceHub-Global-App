@@ -7,7 +7,6 @@ interface LogoProps {
 export const PriceHubLogo: React.FC<LogoProps> = ({ className = 'w-9 h-9' }) => {
   const uid = useId().replace(/:/g, '');
   const navyGradId = `phg-navy-${uid}`;
-  const amberGradId = `phg-amber-${uid}`;
   const rimGlossId = `phg-rim-${uid}`;
 
   return (
@@ -28,20 +27,8 @@ export const PriceHubLogo: React.FC<LogoProps> = ({ className = 'w-9 h-9' }) => 
           gradientUnits="userSpaceOnUse"
         >
           <stop offset="0%" stopColor="#232F3E" />
-          <stop offset="55%" stopColor="#131921" />
-          <stop offset="100%" stopColor="#0F1111" />
-        </linearGradient>
-        <linearGradient
-          id={amberGradId}
-          x1="120"
-          y1="120"
-          x2="410"
-          y2="420"
-          gradientUnits="userSpaceOnUse"
-        >
-          <stop offset="0%" stopColor="#FFD814" />
-          <stop offset="60%" stopColor="#FF9900" />
-          <stop offset="100%" stopColor="#E47911" />
+          <stop offset="52%" stopColor="#131921" />
+          <stop offset="100%" stopColor="#0F141B" />
         </linearGradient>
         <linearGradient
           id={rimGlossId}
@@ -52,11 +39,11 @@ export const PriceHubLogo: React.FC<LogoProps> = ({ className = 'w-9 h-9' }) => 
           gradientUnits="userSpaceOnUse"
         >
           <stop offset="0%" stopColor="#FF9900" stopOpacity="0.65" />
-          <stop offset="100%" stopColor="#FFD814" stopOpacity="0.18" />
+          <stop offset="100%" stopColor="#F3F3F3" stopOpacity="0.16" />
         </linearGradient>
       </defs>
 
-      {/* Deep Amazon Navy Badge */}
+      {/* Original Rounded-Square Shape in Deep Dark Navy */}
       <rect
         x="16"
         y="16"
@@ -72,27 +59,27 @@ export const PriceHubLogo: React.FC<LogoProps> = ({ className = 'w-9 h-9' }) => 
         height="468"
         rx="102"
         stroke={`url(#${rimGlossId})`}
-        strokeWidth="8"
+        strokeWidth="6"
       />
 
-      {/* World Globe Symbol */}
+      {/* World Globe emerging cleanly from the Shopping Cart */}
       <g
         stroke="#FFFFFF"
-        strokeWidth="16"
+        strokeWidth="18"
         strokeLinecap="round"
         strokeLinejoin="round"
       >
-        <circle cx="268" cy="196" r="74" fill="#232F3E" fillOpacity="0.65" />
-        <ellipse cx="268" cy="196" rx="33" ry="74" />
-        <path d="M196 196H340" />
-        <path d="M208 158C244 170 292 170 328 158" />
+        <circle cx="268" cy="204" r="76" fill="#232F3E" fillOpacity="0.55" />
+        <ellipse cx="268" cy="204" rx="34" ry="76" stroke="#F3F3F3" />
+        <path d="M194 204H342" stroke="#F3F3F3" />
+        <path d="M206 164C244 176 292 176 330 164" stroke="#F3F3F3" />
       </g>
 
-      {/* Warm Amazon Amber Price Tag Badge */}
-      <g transform="translate(308 84)">
+      {/* Original Price Tag in Warm Orange Accent attached at upper-right */}
+      <g transform="translate(308 88)">
         <path
           d="M18 10H64L104 50C110 56 110 66 104 72L72 104C66 110 56 110 50 104L10 64V18C10 13.6 13.6 10 18 10Z"
-          fill={`url(#${amberGradId})`}
+          fill="#FF9900"
           stroke="#131921"
           strokeWidth="8"
           strokeLinejoin="round"
@@ -100,41 +87,26 @@ export const PriceHubLogo: React.FC<LogoProps> = ({ className = 'w-9 h-9' }) => 
         <circle cx="38" cy="38" r="10" fill="#131921" />
       </g>
 
-      {/* Shopping Cart Basket */}
+      {/* Original Crisp White Shopping Cart Frame & Basket */}
       <path
-        d="M104 148H154L198 318H364L394 218H202"
+        d="M104 152H154L198 328H364L394 226H202"
         stroke="#FFFFFF"
-        strokeWidth="22"
+        strokeWidth="24"
         strokeLinecap="round"
         strokeLinejoin="round"
       />
       <path
-        d="M184 268H376"
-        stroke="#FFD814"
-        strokeWidth="14"
+        d="M184 274H378"
+        stroke="#F3F3F3"
+        strokeWidth="16"
         strokeLinecap="round"
       />
 
-      {/* Signature Warm Orange Smile Curve Under Cart */}
-      <path
-        d="M150 388C218 430 314 432 376 384"
-        stroke="#FF9900"
-        strokeWidth="18"
-        strokeLinecap="round"
-      />
-      <path
-        d="M352 374L382 382L374 412"
-        stroke="#FF9900"
-        strokeWidth="14"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-
-      {/* Cart Wheels */}
-      <circle cx="216" cy="356" r="21" fill="#FFD814" />
-      <circle cx="216" cy="356" r="8" fill="#131921" />
-      <circle cx="336" cy="356" r="21" fill="#FFD814" />
-      <circle cx="336" cy="356" r="8" fill="#131921" />
+      {/* Original Cart Wheels in Warm Orange Accent */}
+      <circle cx="216" cy="384" r="24" fill="#FF9900" />
+      <circle cx="216" cy="384" r="9" fill="#131921" />
+      <circle cx="344" cy="384" r="24" fill="#FF9900" />
+      <circle cx="344" cy="384" r="9" fill="#131921" />
     </svg>
   );
 };
@@ -155,13 +127,10 @@ export const PriceHubBrand: React.FC<BrandProps> = ({
       <PriceHubLogo className={logoClassName} />
       <span
         className={`font-display font-extrabold tracking-tight leading-none ${
-          onDarkHeader ? 'text-white' : 'text-[#0F1111] dark:text-white'
+          onDarkHeader ? 'text-white' : 'text-[#131921] dark:text-white'
         } ${textClassName}`}
       >
-        PriceHub{' '}
-        <span className="bg-gradient-to-r from-[#FF9900] via-[#FFB84D] to-[#FFD814] bg-clip-text text-transparent">
-          Global
-        </span>
+        PriceHub <span className="text-[#FF9900]">Global</span>
       </span>
     </span>
   );

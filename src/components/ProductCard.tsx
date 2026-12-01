@@ -107,18 +107,19 @@ export const ProductCard: React.FC<ProductCardProps> = ({
     product.title,
     bestOffer?.storeName ?? product.bestStore
   );
-  const isFreshListing = Boolean(
-    product.isNewListing ||
-      product.freshnessTier === 'new_minutes' ||
-      product.freshnessTier === 'new_hours'
+  const isJustAdded = Boolean(
+    product.freshnessTier === 'new_minutes' || product.isNewListing
   );
   const savingsPct = useMemo(() => {
+    if (typeof product.discountPercent === 'number' && product.discountPercent > 0) {
+      return Math.round(product.discountPercent);
+    }
     if (comparisonOffers.length < 2) return 0;
     const low = comparisonOffers[0].price;
     const high = comparisonOffers[comparisonOffers.length - 1].price;
     if (low <= 0 || high <= low) return 0;
     return Math.round(((high - low) / high) * 100);
-  }, [comparisonOffers]);
+  }, [comparisonOffers, product.discountPercent]);
 
   return (
     <article
@@ -141,18 +142,23 @@ export const ProductCard: React.FC<ProductCardProps> = ({
         ref={imageBoxRef}
         className="relative h-36 sm:h-48 w-full bg-white overflow-hidden border-b border-zinc-100 dark:border-zinc-800 flex items-center justify-center p-2.5 sm:p-4"
       >
-        {/* Top-Left Subtle New / Deal Savings Label (never stacked) */}
-        {isFreshListing ? (
+        {/* Top-Left Subtle Just Added / Flash Sale / Deal Savings Label (never stacked) */}
+        {isJustAdded ? (
           <span className="badge-amazon-amber absolute top-2 start-2 z-20 px-1.5 sm:px-2 py-0.5 rounded text-[10px] font-extrabold tracking-tight">
-            New{savingsPct >= 5 ? ` · -${savingsPct}%` : ''}
+            {t.justAdded}
+            {savingsPct >= 5 ? ` · -${savingsPct}%` : ''}
+          </span>
+        ) : product.isFlashSale && savingsPct >= 10 ? (
+          <span className="badge-amazon-deal absolute top-2 start-2 z-20 px-1.5 sm:px-2 py-0.5 rounded text-[10px] font-bold tracking-tight">
+            {t.flashSale} · -{savingsPct}%
           </span>
         ) : savingsPct >= 3 ? (
           <span className="badge-amazon-deal absolute top-2 start-2 z-20 px-1.5 sm:px-2 py-0.5 rounded text-[10px] font-bold tracking-tight">
-            Save {savingsPct}%
+            {t.saveTag} {savingsPct}%
           </span>
         ) : (
           <span className="badge-amazon-deal absolute top-2 start-2 z-20 px-1.5 sm:px-2 py-0.5 rounded text-[10px] font-bold tracking-tight truncate max-w-[68%]">
-            Best: {product.bestStore}
+            {product.bestStore}
           </span>
         )}
 
@@ -215,9 +221,16 @@ export const ProductCard: React.FC<ProductCardProps> = ({
         </h3>
 
         <div className="flex items-baseline justify-between gap-1.5 pt-0.5">
-          <span className="font-mono tabular-nums text-base sm:text-lg font-extrabold text-[#0F1111] dark:text-white tracking-tight truncate">
-            {product.formattedBestPrice}
-          </span>
+          <div className="flex items-baseline gap-1.5 min-w-0">
+            <span className="font-mono tabular-nums text-base sm:text-lg font-extrabold text-[#0F1111] dark:text-white tracking-tight truncate">
+              {product.formattedBestPrice}
+            </span>
+            {product.formattedOriginalPrice && (
+              <span className="font-mono tabular-nums text-[11px] text-zinc-400 dark:text-zinc-500 line-through truncate">
+                {product.formattedOriginalPrice}
+              </span>
+            )}
+          </div>
           <span className="inline-flex items-center gap-0.5 text-[10px] sm:text-[11px] font-semibold text-[#232F3E] dark:text-zinc-300 shrink-0">
             <ShieldCheck className="w-3 h-3 text-[#FF9900] shrink-0" />
             <span className="hidden sm:inline">{t.verifiedStores}</span>
@@ -243,18 +256,24 @@ export const ProductCard: React.FC<ProductCardProps> = ({
             )}
             <span className="truncate text-[10px] sm:text-[11px] font-medium text-zinc-500 dark:text-zinc-400">
               {product.offers.length}{' '}
-              {product.offers.length === 1 ? 'store' : 'stores'}
+              {product.offers.length === 1 ? t.storesSingular : t.storesPlural}
             </span>
           </div>
         </div>
       </div>
 
-      {/* Multi-Store Price Breakdown Directly Under Every Product (Daraz, PriceOye, Telemart, OLX, AliExpress, Alibaba, Amazon) */}
+      {/* Verified Available Store Breakdown Directly Under Every Product */}
       <div className="flex-1 border-t border-zinc-200/80 dark:border-zinc-800 bg-[#F7F8F8] dark:bg-zinc-950/60 px-2.5 sm:px-3 py-1.5">
         <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wide text-zinc-500 dark:text-zinc-400 pb-1">
-          <span>Store Comparison</span>
+          <span>
+            {comparisonOffers.length > 1
+              ? t.storeComparisonLabel
+              : t.verifiedStoreLabel}
+          </span>
           <span className="text-[#CC0C39] dark:text-rose-400">
-            Cheapest First
+            {comparisonOffers.length > 1
+              ? t.cheapestFirstLabel
+              : t.inStockLabel}
           </span>
         </div>
         <div className="divide-y divide-zinc-200/70 dark:divide-zinc-800/80">
@@ -299,7 +318,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
                   </span>
                   {isCheapest && (
                     <span className="hidden sm:inline-block px-1 py-px rounded text-[9px] font-bold bg-[#CC0C39] text-white shrink-0">
-                      Lowest
+                      {t.lowestTag}
                     </span>
                   )}
                 </div>
@@ -315,7 +334,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
                     {offer.formattedPrice}
                   </span>
                   <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 group-hover/store:bg-[#FFD814] group-hover/store:border-[#F2C200] group-hover/store:text-[#0F1111] text-[10px] font-semibold text-zinc-700 dark:text-zinc-200 transition-colors">
-                    <span className="hidden sm:inline">Go</span>
+                    <span className="hidden sm:inline">{t.goAction}</span>
                     <ExternalLink className="w-2.5 h-2.5" />
                   </span>
                 </div>

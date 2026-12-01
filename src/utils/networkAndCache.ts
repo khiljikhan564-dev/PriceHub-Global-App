@@ -117,6 +117,18 @@ function isValidCachedFeedEntry(
   return isValidCachedProductList(entry.products);
 }
 
+function sanitizeProductImageUrlForCache(rawUrl: unknown, fallbackTitle: string): string {
+  if (
+    typeof rawUrl === 'string' &&
+    (rawUrl.startsWith('/src/assets/') || rawUrl.startsWith('/assets/')) &&
+    !rawUrl.includes('..') &&
+    !/[<>"'`\\]/.test(rawUrl)
+  ) {
+    return rawUrl;
+  }
+  return rawUrl ? sanitizeExternalHttpsUrl(rawUrl, fallbackTitle) : '';
+}
+
 function sanitizeProductsForCache(products: ProductResult[]): ProductResult[] {
   return products.map((p) => ({
     ...p,
@@ -125,7 +137,10 @@ function sanitizeProductsForCache(products: ProductResult[]): ProductResult[] {
     brand: sanitizePlainText(p.brand, 60),
     bestStore: sanitizePlainText(p.bestStore, 80),
     formattedBestPrice: sanitizePlainText(p.formattedBestPrice, 40),
-    imageUrl: p.imageUrl ? sanitizeExternalHttpsUrl(p.imageUrl, p.title) : '',
+    formattedOriginalPrice: p.formattedOriginalPrice
+      ? sanitizePlainText(p.formattedOriginalPrice, 40)
+      : undefined,
+    imageUrl: sanitizeProductImageUrlForCache(p.imageUrl, p.title),
     offers: (Array.isArray(p.offers) ? p.offers : []).slice(0, 8).map((o) => ({
       ...o,
       storeName: sanitizePlainText(o.storeName, 80),

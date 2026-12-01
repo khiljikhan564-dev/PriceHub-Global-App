@@ -32,6 +32,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const PORT = Number(process.env.PORT) || 3000;
+const SERPAPI_SHOPPING_URL = 'https://serpapi.com/search.json';
 const SERPER_SHOPPING_URL = 'https://google.serper.dev/shopping';
 const VALID_COUNTRY_CODES = new Set(COUNTRIES.map((c) => c.code));
 const SECRET_STORE_PATH = path.join(os.tmpdir(), 'pricehub-global-secret.key');
@@ -530,6 +531,9 @@ interface SerperShoppingItem {
   source?: string;
   link?: string;
   price?: string;
+  extractedPrice?: number;
+  oldPrice?: string;
+  extractedOldPrice?: number;
   imageUrl?: string;
   rating?: number;
   ratingCount?: number;
@@ -543,16 +547,37 @@ interface SerperResponse {
   shopping?: SerperShoppingItem[];
 }
 
-// Mixed rotating query batches covering smartphones, laptops, smartwatches,
-// headphones, shoes, home gadgets, and fashion so the home feed is rich and unlimited.
+interface SerpApiShoppingResult {
+  title?: string;
+  source?: string;
+  link?: string;
+  product_link?: string;
+  price?: string;
+  extracted_price?: number;
+  old_price?: string;
+  extracted_old_price?: number;
+  thumbnail?: string;
+  rating?: number;
+  reviews?: number;
+  product_id?: string;
+  delivery?: string;
+}
+
+interface SerpApiShoppingResponse {
+  shopping_results?: SerpApiShoppingResult[];
+  error?: string;
+}
+
+// Mixed rotating query batches covering discounted apparel, electronics, smartwatches,
+// headphones, shoes, home gadgets, and everyday deals so the home feed opens with heavy discounts & affordable picks.
 const MIXED_HOME_BATCHES: string[][] = [
-  // Page 1: Trending flash-sale deals & budget-friendly/affordable items first alongside popular essentials
+  // Page 1: Flash-sale discounts & everyday affordable items first alongside electronics
   [
+    'cotton t-shirt flash sale deal',
     'wireless earbuds flash sale deal',
     'smartwatch budget sale deal',
-    'Xiaomi Redmi smartphone deal',
     'USB-C fast charger power bank deal',
-    'Nike running shoes sale',
+    'running shoes discount sale',
   ],
   // Page 2: Samsung, HP laptop, earbuds, fashion jacket/watch
   [
@@ -832,6 +857,7 @@ function groupSerperShoppingItems(params: {
     imageUrl: string;
     rating: number;
     reviewCount: number;
+    originalPrice?: number;
     offers: StoreOffer[];
     freshnessTier: 'new_minutes' | 'new_hours' | 'recent_days' | 'catalog';
   }
@@ -845,27 +871,42 @@ function groupSerperShoppingItems(params: {
     const source = sanitizePlainText(item.source, 80);
     const priceText = sanitizePlainText(item.price, 40);
     const imageUrl = sanitizeHttpsUrl(item.imageUrl);
-    if (!title || !source || !priceText || !imageUrl) continue;
+    if (!title || !source || (!priceText && !item.extractedPrice) || !imageUrl) continue;
 
-    if (/\/mo\b|per\s*month|\/wk\b/i.test(priceText)) continue;
+    if (priceText && /\/mo\b|per\s*month|\/wk\b/i.test(priceText)) continue;
 
-    const rawNumericPrice = parsePriceNumber(priceText);
+    const rawNumericPrice =
+      typeof item.extractedPrice === 'number' && item.extractedPrice > 0
+        ? item.extractedPrice
+        : parsePriceNumber(priceText);
     if (rawNumericPrice <= 0) continue;
 
     const shouldConvert =
       convertUsdToLocal &&
       country.currency !== 'USD' &&
-      priceText.includes('$');
+      (priceText.includes('$') || gl === 'us');
     const numericPrice = shouldConvert
       ? rawNumericPrice * country.rateFromUSD
       : rawNumericPrice;
-    const displayPrice = shouldConvert
-      ? formatLocalPrice(
-          numericPrice,
-          country.currency,
-          country.currencySymbol
-        )
-      : priceText;
+    const displayPrice =
+      shouldConvert || !priceText
+        ? formatLocalPrice(
+            numericPrice,
+            country.currency,
+            country.currencySymbol
+          )
+        : priceText;
+
+    const rawOldPriceNum =
+      typeof item.extractedOldPrice === 'number' && item.extractedOldPrice > 0
+        ? item.extractedOldPrice
+        : parsePriceNumber(item.oldPrice);
+    const localOriginalPrice =
+      rawOldPriceNum > rawNumericPrice
+        ? shouldConvert
+          ? rawOldPriceNum * country.rateFromUSD
+          : rawOldPriceNum
+        : undefined;
 
     const tokens = extractModelTokens(title);
     const productId = (item.productId ?? '').trim();
@@ -946,6 +987,7 @@ function groupSerperShoppingItems(params: {
           typeof item.ratingCount === 'number' && item.ratingCount > 0
             ? item.ratingCount
             : 0,
+        originalPrice: localOriginalPrice,
         offers: [offer],
         freshnessTier: itemFreshness,
       });
@@ -960,6 +1002,12 @@ function groupSerperShoppingItems(params: {
         targetGroup.freshnessTier = itemFreshness;
       }
       if (productId) targetGroup.productIds.add(productId);
+      if (
+        localOriginalPrice &&
+        (!targetGroup.originalPrice || localOriginalPrice > targetGroup.originalPrice)
+      ) {
+        targetGroup.originalPrice = localOriginalPrice;
+      }
 
       if (
         title.length >= 12 &&
@@ -1063,6 +1111,10 @@ function groupSerperShoppingItems(params: {
         bestPrice: best.price,
         bestStore: best.storeName,
         formattedBestPrice: best.formattedPrice,
+        originalPrice:
+          grp.originalPrice && grp.originalPrice > best.price
+            ? grp.originalPrice
+            : undefined,
         offers: finalOffers,
         freshnessTier: grp.freshnessTier,
         isNewListing:
@@ -1084,14 +1136,18 @@ const FRESHNESS_ORDER: Record<string, number> = {
 };
 
 function rankAndFilterComparisonFeed(products: ProductResult[]): ProductResult[] {
-  // 100% Multi-Store Price Comparison Products Only (must have 2+ stores to compare prices)
-  const multiStore = products.filter(
-    (p) => Array.isArray(p.offers) && p.offers.length >= 2
+  // Keep only products that have at least 1 real, verified available store (never fake-padded stores)
+  const verifiedOnly = products.filter(
+    (p) => Array.isArray(p.offers) && p.offers.length >= 1
   );
 
-  // Prioritize newly uploaded items (last few minutes/hours) first,
-  // then seamlessly fill remaining slots with recent 2-3 day popular items & multi-store offers
-  multiStore.sort((a, b) => {
+  // Prioritize multi-store comparisons (2+ stores) and newly uploaded items (minutes/hours)
+  verifiedOnly.sort((a, b) => {
+    const multiA = a.offers.length >= 2 ? 1 : 0;
+    const multiB = b.offers.length >= 2 ? 1 : 0;
+    if (multiB !== multiA) {
+      return multiB - multiA;
+    }
     const freshA = FRESHNESS_ORDER[a.freshnessTier ?? 'catalog'] ?? 0;
     const freshB = FRESHNESS_ORDER[b.freshnessTier ?? 'catalog'] ?? 0;
     if (freshB !== freshA) {
@@ -1103,7 +1159,7 @@ function rankAndFilterComparisonFeed(products: ProductResult[]): ProductResult[]
     return b.rating - a.rating;
   });
 
-  return multiStore;
+  return verifiedOnly;
 }
 
 const SERPER_CACHE_FRESH_MS = 3 * 60 * 1000;
@@ -1271,6 +1327,112 @@ async function fetchPriceOyeLiveItems(params: {
 }
 
 let serperCooldownUntil = 0;
+let serpApiCooldownUntil = 0;
+
+function readServerSerpApiKey(): string {
+  const raw = String(
+    process.env.SERPAPI_API_KEY || process.env.VITE_SERPAPI_KEY || ''
+  ).trim();
+  if (!raw || raw === 'MY_SERPAPI_API_KEY') return '';
+  return raw;
+}
+
+async function fetchSerpApiGoogleShopping(params: {
+  q: string;
+  gl: string;
+  hl: string;
+  page?: number;
+  num?: number;
+}): Promise<SerperShoppingItem[]> {
+  const apiKey = readServerSerpApiKey();
+  if (!apiKey || Date.now() < serpApiCooldownUntil) {
+    return [];
+  }
+
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 9500);
+  const gl = params.gl.toLowerCase() === 'gb' ? 'uk' : params.gl.toLowerCase();
+  const pageNum = Math.max(1, params.page ?? 1);
+  const startOffset = (pageNum - 1) * 20;
+
+  try {
+    const url = `${SERPAPI_SHOPPING_URL}?engine=google_shopping&q=${encodeURIComponent(
+      params.q
+    )}&gl=${encodeURIComponent(gl)}&hl=${encodeURIComponent(
+      params.hl || 'en'
+    )}&start=${startOffset}&api_key=${encodeURIComponent(apiKey)}`;
+
+    const res = await fetch(url, { signal: controller.signal });
+    if (!res.ok) {
+      if (
+        res.status === 401 ||
+        res.status === 402 ||
+        res.status === 403 ||
+        res.status === 429
+      ) {
+        serpApiCooldownUntil = Date.now() + 5 * 60 * 1000;
+      }
+      return [];
+    }
+
+    const json = (await res.json()) as SerpApiShoppingResponse;
+    if (json.error) {
+      if (/invalid api key|run out of searches|exceeded/i.test(json.error)) {
+        serpApiCooldownUntil = Date.now() + 5 * 60 * 1000;
+      }
+      return [];
+    }
+
+    const rawResults = Array.isArray(json.shopping_results)
+      ? json.shopping_results
+      : [];
+    const limit = Math.min(rawResults.length, params.num ?? 24);
+    const mapped: SerperShoppingItem[] = [];
+
+    for (let i = 0; i < limit; i++) {
+      const r = rawResults[i];
+      const title = sanitizePlainText(r.title, 200);
+      const source = sanitizePlainText(r.source, 80);
+      const img = sanitizeHttpsUrl(r.thumbnail);
+      if (!title || !source || !img) continue;
+
+      const rawPrice =
+        typeof r.extracted_price === 'number' && r.extracted_price > 0
+          ? r.extracted_price
+          : parsePriceNumber(r.price);
+      if (rawPrice <= 0) continue;
+
+      mapped.push({
+        title,
+        source,
+        link: r.link || r.product_link,
+        price: sanitizePlainText(r.price, 40) || `$${rawPrice}`,
+        extractedPrice: rawPrice,
+        oldPrice: r.old_price ? sanitizePlainText(r.old_price, 40) : undefined,
+        extractedOldPrice:
+          typeof r.extracted_old_price === 'number' && r.extracted_old_price > 0
+            ? r.extracted_old_price
+            : undefined,
+        imageUrl: img,
+        rating:
+          typeof r.rating === 'number' && Number.isFinite(r.rating)
+            ? r.rating
+            : 4.6,
+        ratingCount:
+          typeof r.reviews === 'number' && r.reviews > 0 ? r.reviews : undefined,
+        productId: r.product_id,
+        delivery: r.delivery ? sanitizePlainText(r.delivery, 60) : undefined,
+        listedRank: pageNum === 1 && i < 4 ? 'new_minutes' : 'new_hours',
+      });
+    }
+
+    return mapped;
+  } catch {
+    return [];
+  } finally {
+    clearTimeout(timeoutId);
+  }
+}
 
 async function fetchLiveRetailFallback(params: {
   q: string;
@@ -1354,6 +1516,20 @@ async function fetchSerperShopping(params: {
     Date.now() - cached.cachedAt < SERPER_CACHE_FRESH_MS
   ) {
     return { items: cached.items, usedUsdPricing: cached.usedUsdPricing };
+  }
+
+  // 1. Primary Live Engine: SerpApi Google Shopping (when SERPAPI_API_KEY / VITE_SERPAPI_KEY is configured)
+  const serpApiItems = await fetchSerpApiGoogleShopping(params);
+  if (serpApiItems.length > 0) {
+    if (serperShoppingCache.size >= SERPER_CACHE_MAX_ENTRIES) {
+      const oldestKey = serperShoppingCache.keys().next().value;
+      if (oldestKey) serperShoppingCache.delete(oldestKey);
+    }
+    serperShoppingCache.set(cacheKey, {
+      items: serpApiItems,
+      cachedAt: Date.now(),
+    });
+    return { items: serpApiItems };
   }
 
   const apiKey = process.env.SERPER_API_KEY;
@@ -1655,6 +1831,17 @@ const RELATED_CATEGORY_CLUSTERS: Array<{ pattern: RegExp; queries: string[] }> =
     ],
   },
   {
+    pattern: /\b(t[-\s]*shirt|tshirt|tee|polo\s*shirt|cotton\s*shirt|casual\s*shirt|dress\s*shirt)\b/i,
+    queries: [
+      'cotton crew neck t-shirt',
+      'mens womens casual t shirt',
+      'oversized heavyweight t-shirt',
+      'slim fit polo t shirt',
+      'graphic cotton t shirt deal',
+      'multipack basic t shirts',
+    ],
+  },
+  {
     pattern: /\b(bag|backpack|jacket|hoodie|sunglasses|perfume|cologne|shirt|jeans|wallet)\b/i,
     queries: [
       'travel laptop backpack',
@@ -1816,6 +2003,14 @@ async function performSerperComparison(params: {
       }
       merged = interleaveProductLists(extraLists);
       multiStoreResults = rankAndFilterComparisonFeed(merged);
+    }
+
+    // Enforce strict search relevance: exclude completely unrelated products (e.g. never show phones for "t shirt")
+    const strictlyRelevant = multiStoreResults.filter(
+      (p) => scoreRelatedSearchMatch(p.title, cleanQuery) > 0
+    );
+    if (strictlyRelevant.length > 0) {
+      multiStoreResults = strictlyRelevant;
     }
 
     if (multiStoreResults.length === 0 && firstError) {
@@ -3157,8 +3352,8 @@ async function startServer() {
     short_name: 'PriceHub',
     description:
       'Real-time global price comparison across 195+ countries and local stores.',
-    theme_color: '#DC2626',
-    background_color: '#ffffff',
+    theme_color: '#131921',
+    background_color: '#131921',
     display: 'standalone',
     display_override: ['window-controls-overlay', 'standalone', 'minimal-ui'],
     start_url: '/',

@@ -155,9 +155,14 @@ export function getProductDedupeKeys(product: ProductResult): string[] {
   if (sortedCanon) {
     keys.push(`sorted:${sortedCanon}`);
   }
-  const imgKey = normalizeUrlKey(product.imageUrl);
-  if (imgKey) {
-    keys.push(`img:${imgKey}`);
+  const rawImg = (product.imageUrl || '').trim();
+  const isLocalCatalogAsset =
+    rawImg.startsWith('/src/assets/') || rawImg.startsWith('/assets/');
+  if (!isLocalCatalogAsset) {
+    const imgKey = normalizeUrlKey(rawImg);
+    if (imgKey) {
+      keys.push(`img:${imgKey}`);
+    }
   }
   const primaryOfferUrl = normalizeUrlKey(product.offers?.[0]?.url);
   if (primaryOfferUrl && !primaryOfferUrl.includes('google.com/search')) {

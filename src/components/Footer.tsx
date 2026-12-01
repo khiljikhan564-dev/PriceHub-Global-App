@@ -39,7 +39,7 @@ export const Footer: React.FC<FooterProps> = ({
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#232F3E] hover:bg-[#2F3E52] border border-white/15 text-white font-semibold transition-colors cursor-pointer"
             >
               <Star className="w-3.5 h-3.5 fill-[#FF9900] text-[#FF9900]" />
-              <span>Rate App</span>
+              <span>{t.rateAppLabel}</span>
               <span className="font-mono text-[#FFD814] tabular-nums">
                 {appRatingAvg.toFixed(1)} ({appRatingCount})
               </span>

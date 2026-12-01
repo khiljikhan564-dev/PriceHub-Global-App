@@ -248,13 +248,20 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                         {activeOffer.storeName}
                       </strong>
                     </p>
-                    <div className="flex items-baseline gap-2 mt-0.5">
+                    <div className="flex flex-wrap items-baseline gap-2 mt-0.5">
                       <p className="font-mono tabular-nums text-2xl sm:text-3xl font-extrabold text-[#0F1111] dark:text-white">
                         {activeOffer.formattedPrice}
                       </p>
+                      {product.formattedOriginalPrice && selectedStoreIndex === 0 && (
+                        <span className="font-mono tabular-nums text-sm text-zinc-400 dark:text-zinc-500 line-through">
+                          {product.formattedOriginalPrice}
+                        </span>
+                      )}
                       {selectedStoreIndex === 0 && (
                         <span className="badge-amazon-deal px-2 py-0.5 rounded text-[10px] font-bold">
-                          Lowest Price
+                          {product.discountPercent
+                            ? `${t.saveTag} ${product.discountPercent}% · ${t.lowestPrice}`
+                            : t.lowestPrice}
                         </span>
                       )}
                     </div>
